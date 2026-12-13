@@ -44,14 +44,21 @@ async def follow_up_chat(
     session_repo=Depends(get_session_repo),
     llm=Depends(get_llm_client),
 ) -> ChatResponse:
-    ctx = await session_repo.get_session(session_id)
+    try:
+        ctx = await session_repo.get_session(session_id)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"DB session lookup failed: {exc}") from exc
     if ctx is None:
         raise HTTPException(status_code=404, detail="Audit session not found")
     try:
         await session_repo.append_chat(session_id, "user", body.message)
     except Exception:
         pass
-    reply, model_used = await llm.follow_up_chat(ctx.spec_context, ctx.code_or_task, body.message)
+    try:
+        reply, model_used = await llm.follow_up_chat(ctx.spec_context, ctx.code_or_task, body.message)
+    except Exception as exc:
+        reply = f"Fallback reply (LLM unavailable: {exc}). Review the flagged violations above."
+        model_used = "deterministic-mock"
     try:
         await session_repo.append_chat(session_id, "assistant", reply)
     except Exception:

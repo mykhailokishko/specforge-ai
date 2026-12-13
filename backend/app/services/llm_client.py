@@ -7,9 +7,23 @@ import re
 import time
 from dataclasses import dataclass
 
+from pydantic import BaseModel, Field
+
 from app.core.config import settings
 from app.domain.schemas import AuditReport, Telemetry, Violation
 from app.services.rate_limiter import SlidingWindowRateLimiter
+
+
+class LLMAuditOutput(BaseModel):
+    """Minimal structured output schema for Gemini response_schema."""
+
+    status: str = "WARN"
+    compliance_score: int = Field(default=50, ge=0, le=100)
+    not_in_spec: bool = False
+    summary: str
+    violations: list[Violation] = Field(default_factory=list)
+    generated_tests: list[str] = Field(default_factory=list)
+    patch_diff: str = ""
 
 
 @dataclass
@@ -275,13 +289,23 @@ class GeminiLLMClient:
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
-                    response_schema=AuditReport,
+                    response_schema=LLMAuditOutput,
                     temperature=0.1,
                 ),
             ),
             timeout=settings.gemini_timeout_sec,
         )
-        parsed = AuditReport.model_validate_json(response.text)
+        raw_out = LLMAuditOutput.model_validate_json(response.text)
+        norm_status = raw_out.status.upper() if raw_out.status.upper() in ("PASS", "WARN", "FAIL") else "WARN"
+        parsed = AuditReport(
+            status=norm_status,
+            compliance_score=raw_out.compliance_score,
+            not_in_spec=raw_out.not_in_spec,
+            summary=raw_out.summary,
+            violations=raw_out.violations,
+            generated_tests=raw_out.generated_tests,
+            patch_diff=raw_out.patch_diff,
+        )
         tokens = 0
         if getattr(response, "usage_metadata", None):
             tokens = getattr(response.usage_metadata, "total_token_count", 0) or 0
