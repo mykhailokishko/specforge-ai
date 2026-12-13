@@ -1,8 +1,9 @@
-import { CheckCircle2, Shield } from "lucide-react";
+import { CheckCircle2, ExternalLink, HelpCircle, Shield } from "lucide-react";
 import { useEffect, useState } from "react";
 import { listProjects, sendFollowUpChat, streamAudit, upsertProject } from "./api/client";
 import { AgentTracePanel } from "./components/AgentTracePanel";
 import { AuditReportCard } from "./components/AuditReportCard";
+import { DeveloperHelpModal } from "./components/DeveloperHelpModal";
 import { FollowUpChat } from "./components/FollowUpChat";
 import { SpecPanel } from "./components/SpecPanel";
 import { DEMO_PRESETS, type DemoPreset } from "./data/demoPresets";
@@ -31,6 +32,7 @@ export function App() {
   const [rateLimitWaitMs, setRateLimitWaitMs] = useState(0);
   const [report, setReport] = useState<AuditReport | null>(null);
   const [chatTurns, setChatTurns] = useState<ChatTurn[]>([]);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const refreshProjects = async () => {
     try {
@@ -137,22 +139,32 @@ export function App() {
               </p>
             </div>
           </div>
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
-              apiConnected === false
-                ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
-                : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-            }`}
-          >
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            {isRunning
-              ? "Auditing..."
-              : apiConnected === false
-                ? "API Offline"
-                : apiConnected === true
-                  ? "API Connected"
-                  : "Connecting..."}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setHelpOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/40 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/20"
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+              CLI / PR Bot / MCP
+            </button>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
+                apiConnected === false
+                  ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+              }`}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {isRunning
+                ? "Auditing..."
+                : apiConnected === false
+                  ? "API Offline"
+                  : apiConnected === true
+                    ? "API Connected"
+                    : "Connecting..."}
+            </span>
+          </div>
         </div>
       </header>
 
@@ -209,6 +221,34 @@ export function App() {
           )}
         </div>
       </main>
+
+      <footer className="border-t border-slate-800/80 bg-slate-900/50 px-6 py-3 text-xs text-slate-400">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+          <span>
+            Built by{" "}
+            <a
+              href="https://github.com/mykhailokishko"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-indigo-300 hover:underline"
+            >
+              Mykhailo Kishko
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          </span>
+          <a
+            href="https://github.com/mykhailokishko/specforge-ai"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 font-medium text-indigo-300 hover:underline"
+          >
+            GitHub: mykhailokishko/specforge-ai
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      </footer>
+
+      <DeveloperHelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );
 }

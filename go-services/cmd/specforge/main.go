@@ -32,6 +32,19 @@ func main() {
 	rootCmd := &cobra.Command{
 		Use:   "specforge",
 		Short: "SpecForge AI terminal CLI & Bubble Tea TUI",
+		Long: "SpecForge AI — Spec-Driven Development Compliance Auditor.\n" +
+			"Author: Mykhailo Kishko (https://github.com/mykhailokishko)\n" +
+			"Repo:   https://github.com/mykhailokishko/specforge-ai",
+		Example: strings.Join([]string{
+			"  specforge doctor",
+			"  specforge projects",
+			"  specforge tui",
+			"  specforge audit --ci --project payment-idempotency-api --file evals/sample_buggy.py",
+			"  specforge audit --project payment-idempotency-api --diff-base main --json",
+			"  specforge audit --staged --project jwt-auth-middleware",
+			"  specforge index ./my_spec.md --project my-api --name \"My API\"",
+			"  specforge chat <session-id> --message \"How do I fix the BLOCKER?\"",
+		}, "\n"),
 	}
 	rootCmd.PersistentFlags().StringVar(&gatewayURL, "gateway", "", "Go Gateway URL (default http://localhost:8080)")
 
