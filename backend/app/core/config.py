@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     gemini_embedding_model: str = "gemini-embedding-001"
     gemini_rpm_limit: int = 10
     gemini_min_interval_sec: float = 0.5
+    gemini_timeout_sec: float = 12.0
+    gemini_max_retries: int = 2
     gemini_conserve_quota: bool = True
     gemini_allow_mock_fallback: bool = True
 
