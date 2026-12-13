@@ -33,6 +33,12 @@ const ONE_LINERS: OneLinerItem[] = [
     command: "./bin/specforge audit --project payment-idempotency-api --diff-base main --json",
   },
   {
+    id: "cli-projects-chat",
+    title: "Go CLI — List Specs & Follow-Up Chat",
+    subtitle: "Inspect indexed specs or ask follow-up questions on a session",
+    command: "./bin/specforge projects && ./bin/specforge chat <session-id> --message \"How do I fix BLOCKER?\"",
+  },
+  {
     id: "pr-bot",
     title: "GitHub PR Audit Bot",
     subtitle: "Audits source diffs (--include-path / --exclude-path) and updates PR comment",
@@ -45,6 +51,15 @@ const ONE_LINERS: OneLinerItem[] = [
     subtitle: "Exposes 6 tools: list_spec_projects, register_spec, search_spec_rules, audit_code_snippet, audit_local_file, ask_audit_followup",
     command: "uv run --directory backend python -m app.mcp_server",
   },
+];
+
+const CLI_FLAGS = [
+  { flag: "--project <slug>", desc: "Target specification slug (default: payment-idempotency-api)" },
+  { flag: "--file <path>", desc: "Audit a local file with pre-flight secret scrubbing" },
+  { flag: "--staged | --diff-base <ref>", desc: "Audit staged changes or git diff <ref>...HEAD" },
+  { flag: "--ci | --fail-on-fail", desc: "Exit with code 1 when FAIL or BLOCKER violations are found" },
+  { flag: "--json", desc: "Output machine-readable AuditReport JSON (CLI)" },
+  { flag: "--include-path / --exclude-path", desc: "Filter PR Bot diff paths (e.g. include backend/app/, exclude tests/)" },
 ];
 
 export function DeveloperHelpModal({ open, onClose }: DeveloperHelpModalProps) {
@@ -108,6 +123,20 @@ export function DeveloperHelpModal({ open, onClose }: DeveloperHelpModalProps) {
               </pre>
             </div>
           ))}
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+          <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Key CLI &amp; PR Bot Flags
+          </div>
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            {CLI_FLAGS.map((f) => (
+              <div key={f.flag} className="text-[11px]">
+                <code className="font-mono font-semibold text-indigo-300">{f.flag}</code>
+                <p className="text-slate-400">{f.desc}</p>
+              </div>
+            ))}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-xs text-slate-400">
