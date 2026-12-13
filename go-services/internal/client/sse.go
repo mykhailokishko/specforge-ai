@@ -1,0 +1,236 @@
+package client
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+type Project struct {
+	ID          string `json:"id"`
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	ChunkCount  int    `json:"chunk_count"`
+}
+
+type Violation struct {
+	Severity     string `json:"severity"`
+	RuleViolated string `json:"rule_violated"`
+	Explanation  string `json:"explanation"`
+	SuggestedFix string `json:"suggested_fix"`
+	LineHint     string `json:"line_hint"`
+}
+
+type Telemetry struct {
+	Provider        string `json:"provider"`
+	ModelUsed       string `json:"model_used"`
+	ToolCalls       int    `json:"tool_calls"`
+	TokensUsed      int    `json:"tokens_used"`
+	LatencyMs       int    `json:"latency_ms"`
+	RateLimitWaitMs int    `json:"rate_limit_wait_ms"`
+	FallbackUsed    bool   `json:"fallback_used"`
+	CacheHit        bool   `json:"cache_hit"`
+	Redactions      int    `json:"redactions"`
+}
+
+type AuditReport struct {
+	SessionID       string      `json:"session_id"`
+	Status          string      `json:"status"`
+	ComplianceScore int         `json:"compliance_score"`
+	NotInSpec       bool        `json:"not_in_spec"`
+	Summary         string      `json:"summary"`
+	Violations      []Violation `json:"violations"`
+	GeneratedTests  []string    `json:"generated_tests"`
+	PatchDiff       string      `json:"patch_diff"`
+	Telemetry       Telemetry   `json:"telemetry"`
+}
+
+type SSEEvent struct {
+	Event string
+	Data  map[string]any
+	Raw   string
+}
+
+type Client struct {
+	BaseURL    string
+	HTTPClient *http.Client
+}
+
+func New(baseURL string) *Client {
+	return &Client{
+		BaseURL: strings.TrimRight(baseURL, "/"),
+		HTTPClient: &http.Client{
+			Timeout: 60 * time.Second,
+		},
+	}
+}
+
+func (c *Client) Health(ctx context.Context) (map[string]any, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/api/v1/health", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("health check failed: HTTP %d", resp.StatusCode)
+	}
+	var out map[string]any
+	err = json.NewDecoder(resp.Body).Decode(&out)
+	return out, err
+}
+
+func (c *Client) ListProjects(ctx context.Context) ([]Project, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/api/v1/projects", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("list projects failed: HTTP %d", resp.StatusCode)
+	}
+	var projects []Project
+	err = json.NewDecoder(resp.Body).Decode(&projects)
+	return projects, err
+}
+
+func (c *Client) IndexSpec(ctx context.Context, slug, name, markdown string) error {
+	body, _ := json.Marshal(map[string]string{
+		"slug":        slug,
+		"name":        name,
+		"description": "Indexed via specforge CLI",
+		"spec_text":   markdown,
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/v1/projects", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("index failed (%d): %s", resp.StatusCode, string(raw))
+	}
+	return nil
+}
+
+func (c *Client) StreamAudit(ctx context.Context, projectSlug, codeOrTask string, onEvent func(SSEEvent)) (*AuditReport, error) {
+	body, _ := json.Marshal(map[string]string{
+		"project_slug": projectSlug,
+		"code_or_task": codeOrTask,
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/v1/audits/stream", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("audit failed (%d): %s", resp.StatusCode, string(raw))
+	}
+
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+
+	var currentEvent string
+	var dataBuf strings.Builder
+	var finalReport *AuditReport
+
+	flush := func() {
+		raw := strings.TrimSpace(dataBuf.String())
+		if raw == "" && currentEvent == "" {
+			return
+		}
+		ev := SSEEvent{Event: currentEvent, Raw: raw}
+		var parsed map[string]any
+		if err := json.Unmarshal([]byte(raw), &parsed); err == nil {
+			ev.Data = parsed
+		}
+		if currentEvent == "final_report" && raw != "" {
+			var rep AuditReport
+			if err := json.Unmarshal([]byte(raw), &rep); err == nil {
+				finalReport = &rep
+			}
+		}
+		if onEvent != nil {
+			onEvent(ev)
+		}
+		currentEvent = ""
+		dataBuf.Reset()
+	}
+
+	for scanner.Scan() {
+		line := scanner.Text()
+		if line == "" {
+			flush()
+			continue
+		}
+		if strings.HasPrefix(line, "event:") {
+			currentEvent = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+		} else if strings.HasPrefix(line, "data:") {
+			if dataBuf.Len() > 0 {
+				dataBuf.WriteByte('\n')
+			}
+			dataBuf.WriteString(strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+		}
+	}
+	flush()
+
+	if err := scanner.Err(); err != nil {
+		return finalReport, err
+	}
+	if finalReport == nil {
+		return nil, fmt.Errorf("stream ended without final_report event")
+	}
+	return finalReport, nil
+}
+
+func (c *Client) FollowUpChat(ctx context.Context, sessionID, message string) (string, error) {
+	body, _ := json.Marshal(map[string]string{"message": message})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/api/v1/audits/%s/chat", c.BaseURL, sessionID), bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(resp.Body)
+		return "", fmt.Errorf("chat failed (%d): %s", resp.StatusCode, string(raw))
+	}
+	var out struct {
+		Reply string `json:"reply"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return "", err
+	}
+	return out.Reply, nil
+}
