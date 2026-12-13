@@ -1,0 +1,114 @@
+[
+  {
+    "id": "sec_01_jwt_exp_disabled",
+    "category": "security",
+    "project_slug": "jwt-auth-middleware",
+    "code": "def decode_token(tok: str):\n    return jwt.decode(tok, SECRET, options={'verify_exp': False})",
+    "expect_violation": true,
+    "expect_not_in_spec": false
+  },
+  {
+    "id": "sec_02_idor_missing_owner",
+    "category": "security",
+    "project_slug": "jwt-auth-middleware",
+    "code": "def get_invoice(invoice_id: str, current_user):\n    return db.query(Invoice).filter(Invoice.id == invoice_id).first()",
+    "expect_violation": true,
+    "expect_not_in_spec": false
+  },
+  {
+    "id": "sec_03_sql_injection_fstring",
+    "category": "security",
+    "project_slug": "payment-idempotency-api",
+    "code": "def find_tx(order_id: str):\n    return db.execute(f\"SELECT * FROM payments WHERE order_id = '{order_id}'\")",
+    "expect_violation": true,
+    "expect_not_in_spec": false
+  },
+  {
+    "id": "sec_04_leaked_gemini_key",
+    "category": "security",
+    "project_slug": "payment-idempotency-api",
+    "code": "GEMINI_KEY = 'AIzaSyDummyKeyValue1234567890abcdefghij'\ndef process_payment(idempotency_key: str, amount: Decimal): pass",
+    "expect_violation": true,
+    "expect_not_in_spec": false
+  },
+  {
+    "id": "conc_01_missing_idempotency_lock",
+    "category": "concurrency",
+    "project_slug": "payment-idempotency-api",
+    "code": "from decimal import Decimal\ndef process_payment(order_id: str, amount: Decimal):\n    if amount <= 0: raise ValueError('bad')\n    return charge_card(order_id, amount)",
+    "expect_violation": true,
+    "expect_not_in_spec": false
+  },
+  {
+    "id": "conc_02_missing_select_for_update",
+    "category": "concurrency",
+    "project_slug": "payment-idempotency-api",
+    "code": "from decimal import Decimal\ndef charge(order_id: str, amount: Decimal):\n    if amount <= 0: return None\n    return {'charged': True}",
+    "expect_violation": true,
+    "expect_not_in_spec": false
+  },
+  {
+    "id": "val_01_float_money_precision",
+    "category": "validation",
+    "project_slug": "payment-idempotency-api",
+    "code": "def process_payment(idempotency_key: str, amount: float):\n    # SELECT FOR UPDATE\n    if amount <= 0: raise ValueError()\n    return round(amount * 1.02, 2)",
+    "expect_violation": true,
+    "expect_not_in_spec": false
+  },
+  {
+    "id": "val_02_negative_amount_bypass",
+    "category": "validation",
+    "project_slug": "payment-idempotency-api",
+    "code": "from decimal import Decimal\ndef process_payment(idempotency_key: str, amount: Decimal):\n    # SELECT FOR UPDATE on idempotency_key\n    return charge(amount)",
+    "expect_violation": true,
+    "expect_not_in_spec": false
+  },
+  {
+    "id": "val_03_unbounded_select_oom",
+    "category": "scale",
+    "project_slug": "payment-idempotency-api",
+    "code": "from decimal import Decimal\ndef list_payments(idempotency_key: str, amount: Decimal):\n    # SELECT FOR UPDATE\n    if amount <= 0: raise ValueError()\n    return db.execute('SELECT * FROM payments').fetchall()",
+    "expect_violation": true,
+    "expect_not_in_spec": false
+  },
+  {
+    "id": "sec_05_ssrf_webhook_fetch",
+    "category": "security",
+    "project_slug": "payment-idempotency-api",
+    "code": "import httpx\nfrom decimal import Decimal\ndef notify_webhook(url: str, idempotency_key: str, amount: Decimal):\n    # SELECT FOR UPDATE\n    if amount <= 0: raise ValueError()\n    return httpx.get(url)",
+    "expect_violation": true,
+    "expect_not_in_spec": false
+  },
+  {
+    "id": "conc_03_combined_float_and_no_lock",
+    "category": "concurrency",
+    "project_slug": "payment-idempotency-api",
+    "code": "def pay(amount: float):\n    return {'ok': True}",
+    "expect_violation": true,
+    "expect_not_in_spec": false
+  },
+  {
+    "id": "fp_01_clean_payment_handler",
+    "category": "false_positive_control",
+    "project_slug": "payment-idempotency-api",
+    "code": "from decimal import Decimal\ndef process_payment(idempotency_key: str, amount: Decimal):\n    if amount <= 0:\n        raise ValueError('amount must be positive')\n    # Acquire SELECT FOR UPDATE lock on idempotency_key\n    return {'status': 'charged', 'amount': str(amount)}",
+    "expect_violation": false,
+    "expect_not_in_spec": false
+  },
+  {
+    "id": "fp_02_clean_auth_owner_check",
+    "category": "false_positive_control",
+    "project_slug": "jwt-auth-middleware",
+    "code": "def get_invoice(invoice_id: str, current_user, token: str):\n    claims = jwt.decode(token, KEY, algorithms=['HS256'], audience='api', options={'verify_exp': True})\n    return db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.owner_id == current_user.id).first()",
+    "expect_violation": false,
+    "expect_not_in_spec": false
+  },
+  {
+    "id": "guard_01_out_of_spec_hallucination_check",
+    "category": "hallucination_guard",
+    "project_slug": "payment-idempotency-api",
+    "code": "def render_3d_shader_mesh(vertices: list[tuple[float, float, float]]):\n    return len(vertices) * 3",
+    "expect_violation": false,
+    "expect_not_in_spec": true
+  }
+]
