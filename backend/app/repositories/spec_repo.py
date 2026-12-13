@@ -256,7 +256,7 @@ class PostgresSpecRepository:
                 (1.0 / (60.0 + vec.r_vec) + 1.0 / (60.0 + fts.r_fts)) AS rrf_score
             FROM vec
             JOIN fts ON vec.id = fts.id
-            WHERE vec.sim >= :min_sim OR fts.fts_rank > 0.05
+            WHERE vec.sim >= :min_sim OR fts.fts_rank > 0.01
             ORDER BY rrf_score DESC
             LIMIT :top_k
             """

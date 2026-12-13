@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     gemini_conserve_quota: bool = True
     gemini_allow_mock_fallback: bool = True
 
-    similarity_threshold: float = 0.72
+    similarity_threshold: float = 0.55
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"
