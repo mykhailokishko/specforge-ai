@@ -1,4 +1,4 @@
-import { CheckCircle2, ExternalLink, HelpCircle, Mail, Shield } from "lucide-react";
+import { Check, CheckCircle2, Copy, ExternalLink, HelpCircle, Mail, Shield, Terminal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { listProjects, sendFollowUpChat, streamAudit, upsertProject } from "./api/client";
 import { AgentTracePanel } from "./components/AgentTracePanel";
@@ -33,6 +33,13 @@ export function App() {
   const [report, setReport] = useState<AuditReport | null>(null);
   const [chatTurns, setChatTurns] = useState<ChatTurn[]>([]);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [copiedQuick, setCopiedQuick] = useState<string | null>(null);
+
+  const quickCopy = async (id: string, cmd: string) => {
+    await navigator.clipboard.writeText(cmd);
+    setCopiedQuick(id);
+    setTimeout(() => setCopiedQuick(null), 1500);
+  };
 
   const refreshProjects = async () => {
     try {
@@ -230,6 +237,65 @@ export function App() {
           )}
         </div>
       </main>
+
+      <section className="mx-auto w-full max-w-7xl px-6 pb-6">
+        <div className="flex flex-col gap-2.5 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
+              <Terminal className="h-3.5 w-3.5 text-indigo-400" />
+              One-Line Integration (CLI · PR Bot · MCP)
+            </span>
+            <button
+              type="button"
+              onClick={() => setHelpOpen(true)}
+              className="text-xs font-medium text-indigo-300 hover:underline"
+            >
+              View all flags &amp; --help →
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+            {[
+              {
+                id: "q-cli",
+                label: "CLI Audit (--ci)",
+                cmd: `./bin/specforge audit --ci --project ${selectedSlug} --file evals/sample_buggy.py`,
+              },
+              {
+                id: "q-pr",
+                label: "PR Bot (--base-ref)",
+                cmd: `cd backend && uv run python -m app.pr_bot --project ${selectedSlug} --base-ref main --fail-on-fail`,
+              },
+              {
+                id: "q-mcp",
+                label: "MCP Server (IDE)",
+                cmd: "uv run --directory backend python -m app.mcp_server",
+              },
+            ].map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium text-slate-400">{item.label}</div>
+                  <div className="truncate font-mono text-[11px] text-emerald-300">{item.cmd}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void quickCopy(item.id, item.cmd)}
+                  className="shrink-0 rounded border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:bg-slate-800"
+                  title="Copy command"
+                >
+                  {copiedQuick === item.id ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
 
       <footer className="mt-auto border-t border-slate-800/80 bg-slate-900/50 px-6 py-3 text-xs text-slate-400">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
