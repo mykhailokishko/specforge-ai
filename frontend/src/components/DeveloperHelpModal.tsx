@@ -15,10 +15,16 @@ interface OneLinerItem {
 
 const ONE_LINERS: OneLinerItem[] = [
   {
+    id: "cli-inline",
+    title: "Go CLI — 1-Line Inline Audit + Follow-Up",
+    subtitle: "Audit inline code (-c) or stdin (--stdin), ask follow-up (-a), and enforce --min-score",
+    command: "./bin/specforge audit -p payment-idempotency-api -c \"def pay(amount: float): pass\" --ci -a \"How to fix?\"",
+  },
+  {
     id: "cli-audit",
-    title: "Go CLI — 1-Line File / CI Audit",
-    subtitle: "Scrubs secrets locally, streams SSE, exits 1 on FAIL/BLOCKER (--ci, --json, --staged, --diff-base)",
-    command: "./bin/specforge audit --ci --project payment-idempotency-api --file evals/sample_buggy.py",
+    title: "Go CLI — Spec + File + Markdown Export",
+    subtitle: "Index local spec (--spec-file), audit file (-f), export Markdown (--format md -o report.md)",
+    command: "./bin/specforge audit -p my-api --spec-file ./spec.md -f ./app.py --format md -o report.md -q",
   },
   {
     id: "cli-tui",
@@ -28,15 +34,15 @@ const ONE_LINERS: OneLinerItem[] = [
   },
   {
     id: "cli-diff",
-    title: "Go CLI — Branch Diff + JSON",
-    subtitle: "Audit changes against main branch and emit machine-readable JSON",
-    command: "./bin/specforge audit --project payment-idempotency-api --diff-base main --json",
+    title: "Go CLI — Stdin / Branch Diff + JSON",
+    subtitle: "Pipe from stdin (--stdin) or audit git diff (--diff-base main) with --json output",
+    command: "./bin/specforge audit -p payment-idempotency-api --diff-base main --json --min-score 80",
   },
   {
     id: "cli-projects-chat",
     title: "Go CLI — List Specs & Follow-Up Chat",
     subtitle: "Inspect indexed specs or ask follow-up questions on a session",
-    command: "./bin/specforge projects && ./bin/specforge chat <session-id> --message \"How do I fix BLOCKER?\"",
+    command: "./bin/specforge projects --json && ./bin/specforge chat <session-id> -m \"How do I fix BLOCKER?\"",
   },
   {
     id: "pr-bot",
@@ -54,12 +60,14 @@ const ONE_LINERS: OneLinerItem[] = [
 ];
 
 const CLI_FLAGS = [
-  { flag: "--project <slug>", desc: "Target specification slug (default: payment-idempotency-api)" },
-  { flag: "--file <path>", desc: "Audit a local file with pre-flight secret scrubbing" },
+  { flag: "-p, --project <slug>", desc: "Target specification slug (default: payment-idempotency-api)" },
+  { flag: "-c, --code | --stdin | -f, --file", desc: "Audit inline string, piped stdin, or local file" },
   { flag: "--staged | --diff-base <ref>", desc: "Audit staged changes or git diff <ref>...HEAD" },
-  { flag: "--ci | --fail-on-fail", desc: "Exit with code 1 when FAIL or BLOCKER violations are found" },
-  { flag: "--json", desc: "Output machine-readable AuditReport JSON (CLI)" },
-  { flag: "--include-path / --exclude-path", desc: "Filter PR Bot diff paths (e.g. include backend/app/, exclude tests/)" },
+  { flag: "--spec-file <spec.md>", desc: "Index/update a local spec right before auditing" },
+  { flag: "--format text|json|md  &  -o <file>", desc: "Choose output format and optionally save to file" },
+  { flag: "--ci | --fail-on <cond> | --min-score <N>", desc: "CI exit 1 on blocker|fail|warn or score < N" },
+  { flag: "-a, --ask \"<question>\"", desc: "Run follow-up chat immediately after audit in 1 line" },
+  { flag: "-q, --quiet | --no-scrub | --timeout <sec>", desc: "Suppress SSE logs, toggle scrubber, set timeout" },
 ];
 
 export function DeveloperHelpModal({ open, onClose }: DeveloperHelpModalProps) {

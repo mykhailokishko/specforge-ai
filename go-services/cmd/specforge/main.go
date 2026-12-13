@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
@@ -26,8 +28,51 @@ func getGatewayURL(flagVal string) string {
 	return "http://localhost:8080"
 }
 
+func formatMarkdownReport(report *client.AuditReport, projectSlug string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "## SpecForge AI Audit — `%s` (%d/100)\n\n", report.Status, report.ComplianceScore)
+	fmt.Fprintf(&b, "- **Project:** `%s`\n- **Session:** `%s`\n- **Model:** `%s`\n- **OutOfSpec:** `%v`\n\n",
+		projectSlug, report.SessionID, report.Telemetry.ModelUsed, report.NotInSpec)
+	if report.Summary != "" {
+		fmt.Fprintf(&b, "%s\n\n", report.Summary)
+	}
+	if len(report.Violations) > 0 {
+		b.WriteString("### Violations\n\n")
+		for _, v := range report.Violations {
+			fmt.Fprintf(&b, "- **[%s] %s**: %s\n  - *Fix:* %s\n", v.Severity, v.RuleViolated, v.Explanation, v.SuggestedFix)
+		}
+		b.WriteString("\n")
+	}
+	if strings.TrimSpace(report.PatchDiff) != "" {
+		fmt.Fprintf(&b, "### Patch Diff\n\n```diff\n%s\n```\n\n", strings.TrimSpace(report.PatchDiff))
+	}
+	if len(report.GeneratedTests) > 0 {
+		fmt.Fprintf(&b, "### Generated Tests\n\n```python\n%s\n```\n", strings.Join(report.GeneratedTests, "\n\n"))
+	}
+	return b.String()
+}
+
+func shouldFailExit(report *client.AuditReport, failOn string, minScore int) bool {
+	if minScore > 0 && report.ComplianceScore < minScore {
+		return true
+	}
+	switch strings.ToLower(failOn) {
+	case "never", "":
+		return false
+	case "warn":
+		return report.Status == "WARN" || report.Status == "FAIL" || hasBlocker(report.Violations)
+	case "fail":
+		return report.Status == "FAIL"
+	case "blocker":
+		return report.Status == "FAIL" || hasBlocker(report.Violations)
+	default:
+		return report.Status == "FAIL" || hasBlocker(report.Violations)
+	}
+}
+
 func main() {
 	var gatewayURL string
+	var timeoutSec int
 
 	rootCmd := &cobra.Command{
 		Use:   "specforge",
@@ -36,78 +81,124 @@ func main() {
 			"Author: Mykhailo Kishko (https://github.com/mykhailokishko)\n" +
 			"Repo:   https://github.com/mykhailokishko/specforge-ai",
 		Example: strings.Join([]string{
-			"  specforge doctor",
-			"  specforge projects",
+			"  specforge audit -p payment-idempotency-api -c \"def pay(amount: float): pass\" --ci",
+			"  specforge audit -p payment-idempotency-api --spec-file ./spec.md -f ./app.py --format md -o report.md",
+			"  cat app.py | specforge audit -p jwt-auth-middleware --stdin --json --min-score 80",
+			"  specforge audit -p payment-idempotency-api --diff-base main --ask \"How to fix BLOCKER?\"",
+			"  specforge projects --json",
+			"  specforge chat <session-id> -m \"Show me a Decimal example\"",
 			"  specforge tui",
-			"  specforge audit --ci --project payment-idempotency-api --file evals/sample_buggy.py",
-			"  specforge audit --project payment-idempotency-api --diff-base main --json",
-			"  specforge audit --staged --project jwt-auth-middleware",
-			"  specforge index ./my_spec.md --project my-api --name \"My API\"",
-			"  specforge chat <session-id> --message \"How do I fix the BLOCKER?\"",
 		}, "\n"),
 	}
-	rootCmd.PersistentFlags().StringVar(&gatewayURL, "gateway", "", "Go Gateway URL (default http://localhost:8080)")
+	rootCmd.PersistentFlags().StringVarP(&gatewayURL, "gateway", "g", "", "Go Gateway URL (env: SPECFORGE_GATEWAY_URL, default: http://localhost:8080)")
+	rootCmd.PersistentFlags().IntVar(&timeoutSec, "timeout", 60, "HTTP/SSE request timeout in seconds")
+
+	newClient := func() *client.Client {
+		c := client.New(getGatewayURL(gatewayURL))
+		if timeoutSec > 0 {
+			c.HTTPClient.Timeout = time.Duration(timeoutSec) * time.Second
+		}
+		return c
+	}
 
 	var tuiFile string
 	tuiCmd := &cobra.Command{
 		Use:   "tui",
 		Short: "Launch interactive Bubble Tea terminal dashboard",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			api := client.New(getGatewayURL(gatewayURL))
-			p := tea.NewProgram(tui.NewModel(api, tuiFile), tea.WithAltScreen())
+			p := tea.NewProgram(tui.NewModel(newClient(), tuiFile), tea.WithAltScreen())
 			_, err := p.Run()
 			return err
 		},
 	}
-	tuiCmd.Flags().StringVar(&tuiFile, "file", "", "Optional local file to load into audit buffer")
+	tuiCmd.Flags().StringVarP(&tuiFile, "file", "f", "", "Optional local file to load into audit buffer")
 
 	var projectSlug string
 	var auditFile string
+	var inlineCode string
+	var useStdin bool
 	var staged bool
 	var diffBase string
+	var specFile string
 	var ciMode bool
 	var jsonOut bool
+	var formatOut string
+	var outputPath string
+	var quiet bool
+	var noScrub bool
+	var failOn string
+	var minScore int
+	var askFollowUp string
+
 	auditCmd := &cobra.Command{
 		Use:   "audit",
-		Short: "Run spec-driven code audit with client-side secret scrubbing",
+		Short: "Run 1-line spec-driven code audit with configurable flags",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var rawCode string
-			if staged {
+			switch {
+			case inlineCode != "":
+				rawCode = inlineCode
+			case useStdin:
+				b, err := io.ReadAll(os.Stdin)
+				if err != nil {
+					return fmt.Errorf("failed reading stdin: %w", err)
+				}
+				rawCode = string(b)
+			case staged:
 				out, err := exec.Command("git", "diff", "--cached").Output()
 				if err != nil {
 					return fmt.Errorf("git diff --cached failed: %w", err)
 				}
 				rawCode = string(out)
-			} else if diffBase != "" {
+			case diffBase != "":
 				out, err := exec.Command("git", "diff", diffBase+"...HEAD").Output()
 				if err != nil {
 					return fmt.Errorf("git diff %s...HEAD failed: %w", diffBase, err)
 				}
 				rawCode = string(out)
-			} else if auditFile != "" {
+			case auditFile != "":
 				b, err := os.ReadFile(auditFile)
 				if err != nil {
 					return err
 				}
 				rawCode = string(b)
-			} else {
-				return fmt.Errorf("provide --file <path>, --staged, or --diff-base <ref>")
+			default:
+				return fmt.Errorf("provide --code, --file, --stdin, --staged, or --diff-base")
 			}
 
 			if strings.TrimSpace(rawCode) == "" {
-				fmt.Println("SpecForge Audit: empty diff/input, nothing to audit.")
+				fmt.Println("SpecForge Audit: empty input, nothing to audit.")
 				return nil
 			}
 
-			scrubbed := scrubber.ScrubText(rawCode)
-			if scrubbed.RedactionCount > 0 {
-				fmt.Fprintf(os.Stderr, "[scrubber] Redacted %d secret(s) locally before transmission (%s)\n",
-					scrubbed.RedactionCount, strings.Join(scrubbed.MatchedRules, ", "))
+			api := newClient()
+			if specFile != "" {
+				specBytes, err := os.ReadFile(specFile)
+				if err != nil {
+					return fmt.Errorf("failed reading --spec-file: %w", err)
+				}
+				if err := api.IndexSpec(context.Background(), projectSlug, projectSlug, string(specBytes)); err != nil {
+					return fmt.Errorf("failed indexing --spec-file: %w", err)
+				}
 			}
 
-			api := client.New(getGatewayURL(gatewayURL))
-			report, err := api.StreamAudit(context.Background(), projectSlug, scrubbed.Text, func(ev client.SSEEvent) {
-				if jsonOut {
+			payloadText := rawCode
+			if !noScrub {
+				scrubbed := scrubber.ScrubText(rawCode)
+				payloadText = scrubbed.Text
+				if scrubbed.RedactionCount > 0 && !quiet && !jsonOut {
+					fmt.Fprintf(os.Stderr, "[scrubber] Redacted %d secret(s) locally before transmission (%s)\n",
+						scrubbed.RedactionCount, strings.Join(scrubbed.MatchedRules, ", "))
+				}
+			}
+
+			resolvedFormat := strings.ToLower(formatOut)
+			if jsonOut {
+				resolvedFormat = "json"
+			}
+
+			report, err := api.StreamAudit(context.Background(), projectSlug, payloadText, func(ev client.SSEEvent) {
+				if quiet || resolvedFormat == "json" || resolvedFormat == "md" || resolvedFormat == "markdown" {
 					return
 				}
 				if !ciMode || ev.Event == "node_started" || ev.Event == "rate_limit_wait" {
@@ -118,32 +209,71 @@ func main() {
 				return err
 			}
 
-			if jsonOut {
-				enc := json.NewEncoder(os.Stdout)
-				enc.SetIndent("", "  ")
-				if err := enc.Encode(report); err != nil {
+			var rendered string
+			switch resolvedFormat {
+			case "json":
+				b, err := json.MarshalIndent(report, "", "  ")
+				if err != nil {
 					return err
 				}
-			} else {
-				fmt.Printf("\n=== SpecForge Audit Report ===\nSession: %s | Status: %s | Score: %d/100 | OutOfSpec: %v | Model: %s | CacheHit: %v | Fallback: %v\n",
+				rendered = string(b) + "\n"
+			case "md", "markdown":
+				rendered = formatMarkdownReport(report, projectSlug)
+			default:
+				var sb strings.Builder
+				fmt.Fprintf(&sb, "\n=== SpecForge Audit Report ===\nSession: %s | Status: %s | Score: %d/100 | OutOfSpec: %v | Model: %s | CacheHit: %v | Fallback: %v\n",
 					report.SessionID, report.Status, report.ComplianceScore, report.NotInSpec, report.Telemetry.ModelUsed, report.Telemetry.CacheHit, report.Telemetry.FallbackUsed)
 				for _, v := range report.Violations {
-					fmt.Printf("- [%s] %s: %s\n  Fix: %s\n", v.Severity, v.RuleViolated, v.Explanation, v.SuggestedFix)
+					fmt.Fprintf(&sb, "- [%s] %s: %s\n  Fix: %s\n", v.Severity, v.RuleViolated, v.Explanation, v.SuggestedFix)
 				}
+				rendered = sb.String()
 			}
 
-			if ciMode && (report.Status == "FAIL" || hasBlocker(report.Violations)) {
+			if outputPath != "" {
+				if err := os.WriteFile(outputPath, []byte(rendered), 0o600); err != nil {
+					return fmt.Errorf("failed writing --output: %w", err)
+				}
+			}
+			fmt.Print(rendered)
+
+			if askFollowUp != "" && report.SessionID != "" {
+				qText := askFollowUp
+				if !noScrub {
+					qText = scrubber.ScrubText(askFollowUp).Text
+				}
+				reply, err := api.FollowUpChat(context.Background(), report.SessionID, qText)
+				if err != nil {
+					return fmt.Errorf("follow-up chat failed: %w", err)
+				}
+				fmt.Printf("\n=== Follow-Up Reply ===\n%s\n", reply)
+			}
+
+			effectiveFailOn := failOn
+			if ciMode && effectiveFailOn == "never" {
+				effectiveFailOn = "blocker"
+			}
+			if shouldFailExit(report, effectiveFailOn, minScore) {
 				os.Exit(1)
 			}
 			return nil
 		},
 	}
-	auditCmd.Flags().StringVar(&projectSlug, "project", "payment-idempotency-api", "Target project slug")
-	auditCmd.Flags().StringVar(&auditFile, "file", "", "File to audit")
+	auditCmd.Flags().StringVarP(&projectSlug, "project", "p", "payment-idempotency-api", "Target project slug")
+	auditCmd.Flags().StringVarP(&auditFile, "file", "f", "", "File to audit")
+	auditCmd.Flags().StringVarP(&inlineCode, "code", "c", "", "Inline code snippet or task description")
+	auditCmd.Flags().BoolVar(&useStdin, "stdin", false, "Read code/diff from stdin")
 	auditCmd.Flags().BoolVar(&staged, "staged", false, "Audit staged git diff")
 	auditCmd.Flags().StringVar(&diffBase, "diff-base", "", "Audit git diff against base ref (e.g. main)")
-	auditCmd.Flags().BoolVar(&ciMode, "ci", false, "Exit with code 1 on FAIL/BLOCKER")
-	auditCmd.Flags().BoolVar(&jsonOut, "json", false, "Emit final AuditReport as JSON")
+	auditCmd.Flags().StringVar(&specFile, "spec-file", "", "Index a Markdown spec file before auditing")
+	auditCmd.Flags().BoolVar(&ciMode, "ci", false, "CI mode: exit 1 on FAIL/BLOCKER")
+	auditCmd.Flags().BoolVar(&jsonOut, "json", false, "Shorthand for --format json")
+	auditCmd.Flags().StringVar(&formatOut, "format", "text", "Output format: text | json | markdown")
+	auditCmd.Flags().StringVarP(&outputPath, "output", "o", "", "Write rendered report to file")
+	auditCmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Suppress live SSE progress frames")
+	auditCmd.Flags().BoolVar(&noScrub, "no-scrub", false, "Disable client-side secret scrubbing")
+	auditCmd.Flags().StringVar(&failOn, "fail-on", "never", "Exit 1 condition: never | blocker | fail | warn")
+	auditCmd.Flags().IntVar(&minScore, "min-score", 0, "Exit 1 if compliance_score < min-score (1..100)")
+	auditCmd.Flags().StringVarP(&askFollowUp, "ask", "a", "", "Immediately ask a follow-up question after audit")
 
 	var indexProject string
 	var indexName string
@@ -159,39 +289,29 @@ func main() {
 			if indexName == "" {
 				indexName = indexProject
 			}
-			api := client.New(getGatewayURL(gatewayURL))
-			if err := api.IndexSpec(context.Background(), indexProject, indexName, string(b)); err != nil {
+			if err := newClient().IndexSpec(context.Background(), indexProject, indexName, string(b)); err != nil {
 				return err
 			}
 			fmt.Printf("Indexed %s into project %s\n", args[0], indexProject)
 			return nil
 		},
 	}
-	indexCmd.Flags().StringVar(&indexProject, "project", "custom-spec", "Project slug")
-	indexCmd.Flags().StringVar(&indexName, "name", "", "Project display name")
+	indexCmd.Flags().StringVarP(&indexProject, "project", "p", "custom-spec", "Project slug")
+	indexCmd.Flags().StringVarP(&indexName, "name", "n", "", "Project display name")
 
-	doctorCmd := &cobra.Command{
-		Use:   "doctor",
-		Short: "Check Go Gateway & Python Backend connectivity",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			api := client.New(getGatewayURL(gatewayURL))
-			res, err := api.Health(context.Background())
-			if err != nil {
-				return err
-			}
-			fmt.Printf("SpecForge Doctor OK: %v\n", res)
-			return nil
-		},
-	}
-
+	var projectsJSON bool
 	projectsCmd := &cobra.Command{
 		Use:   "projects",
 		Short: "List all indexed specification projects",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			api := client.New(getGatewayURL(gatewayURL))
-			items, err := api.ListProjects(context.Background())
+			items, err := newClient().ListProjects(context.Background())
 			if err != nil {
 				return err
+			}
+			if projectsJSON {
+				enc := json.NewEncoder(os.Stdout)
+				enc.SetIndent("", "  ")
+				return enc.Encode(items)
 			}
 			for _, p := range items {
 				fmt.Printf("- %s (%s, %d rules)\n", p.Slug, p.Name, p.ChunkCount)
@@ -199,8 +319,10 @@ func main() {
 			return nil
 		},
 	}
+	projectsCmd.Flags().BoolVar(&projectsJSON, "json", false, "Emit projects as JSON")
 
 	var chatMessage string
+	var chatNoScrub bool
 	chatCmd := &cobra.Command{
 		Use:   "chat <session-id>",
 		Short: "Ask a follow-up question on an existing audit session",
@@ -209,9 +331,11 @@ func main() {
 			if strings.TrimSpace(chatMessage) == "" {
 				return fmt.Errorf("provide --message <question>")
 			}
-			scrubbed := scrubber.ScrubText(chatMessage)
-			api := client.New(getGatewayURL(gatewayURL))
-			reply, err := api.FollowUpChat(context.Background(), args[0], scrubbed.Text)
+			payload := chatMessage
+			if !chatNoScrub {
+				payload = scrubber.ScrubText(chatMessage).Text
+			}
+			reply, err := newClient().FollowUpChat(context.Background(), args[0], payload)
 			if err != nil {
 				return err
 			}
@@ -219,7 +343,28 @@ func main() {
 			return nil
 		},
 	}
-	chatCmd.Flags().StringVar(&chatMessage, "message", "", "Follow-up question")
+	chatCmd.Flags().StringVarP(&chatMessage, "message", "m", "", "Follow-up question")
+	chatCmd.Flags().BoolVar(&chatNoScrub, "no-scrub", false, "Disable client-side secret scrubbing")
+
+	var doctorJSON bool
+	doctorCmd := &cobra.Command{
+		Use:   "doctor",
+		Short: "Check Go Gateway & Python Backend connectivity",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			res, err := newClient().Health(context.Background())
+			if err != nil {
+				return err
+			}
+			if doctorJSON {
+				enc := json.NewEncoder(os.Stdout)
+				enc.SetIndent("", "  ")
+				return enc.Encode(res)
+			}
+			fmt.Printf("SpecForge Doctor OK: %v\n", res)
+			return nil
+		},
+	}
+	doctorCmd.Flags().BoolVar(&doctorJSON, "json", false, "Emit health status as JSON")
 
 	rootCmd.AddCommand(tuiCmd, auditCmd, indexCmd, projectsCmd, chatCmd, doctorCmd)
 	if err := rootCmd.Execute(); err != nil {
