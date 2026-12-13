@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Seeded all 4 demo specifications (`payment-idempotency-api`, `jwt-auth-middleware`, `task-tracker-api`, `webhook-ingestion-service`).
   - Added `list_spec_projects`, `register_spec`, `audit_local_file` (with workspace path-traversal guard), and `ask_audit_followup` (with secret scrubbing and session history).
 
+### Fixed
+- **PR Bot Diff Path Filtering (`backend/app/pr_bot.py`, `.github/workflows/pr-audit.yml`)**:
+  - Added `filter_unified_diff()` with `--include-path` and `--exclude-path` flags (`backend/app/` included; `tests/`, `evals/`, `demo_data/` excluded) to prevent false positives on test/demo fixtures.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added
