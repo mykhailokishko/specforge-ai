@@ -28,11 +28,23 @@ _CODE_STOPWORDS = frozenset(
 )
 
 
+def _extract_domain_words(text: str) -> list[str]:
+    words: list[str] = []
+    for raw in _WORD_RE.findall(text.lower()):
+        if len(raw) >= 3 and raw not in _CODE_STOPWORDS:
+            words.append(raw)
+        if "_" in raw:
+            for part in raw.split("_"):
+                if len(part) >= 3 and part not in _CODE_STOPWORDS:
+                    words.append(part)
+    return words
+
+
 def _build_or_tsquery(query: str, max_terms: int = 16) -> str:
     tokens = []
     seen: set[str] = set()
-    for w in _WORD_RE.findall(query.lower()):
-        if len(w) >= 3 and w not in _CODE_STOPWORDS and w not in seen:
+    for w in _extract_domain_words(query):
+        if w not in seen:
             seen.add(w)
             tokens.append(w)
         if len(tokens) >= max_terms:
@@ -64,8 +76,8 @@ def hybrid_rrf_score_in_memory(
     threshold: float | None = None,
 ) -> list[RetrievedChunk]:
     """Pure-Python Hybrid RRF (cosine + keyword overlap) matching the PostgreSQL SQL logic."""
-    min_sim = threshold if threshold is not None else 0.28
-    q_words = {w for w in _WORD_RE.findall(query.lower()) if w not in _CODE_STOPWORDS and len(w) >= 3}
+    min_sim = threshold if threshold is not None else 0.22
+    q_words = set(_extract_domain_words(query))
     min_kw_hits = 1.0
 
     vec_scored: list[tuple[int, float]] = []
@@ -73,9 +85,7 @@ def hybrid_rrf_score_in_memory(
     for idx, (_cid, title, content, emb) in enumerate(chunks):
         sim = _cosine_sim(query_vec, emb)
         vec_scored.append((idx, sim))
-        c_words = {
-            w for w in _WORD_RE.findall((title + " " + content).lower()) if w not in _CODE_STOPWORDS and len(w) >= 3
-        }
+        c_words = set(_extract_domain_words(title + " " + content))
         overlap = len(q_words & c_words)
         fts_scored.append((idx, float(overlap)))
 
