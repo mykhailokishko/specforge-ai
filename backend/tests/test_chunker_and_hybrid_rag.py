@@ -1,6 +1,13 @@
-from app.repositories.spec_repo import InMemorySpecRepository
+from app.repositories.spec_repo import InMemorySpecRepository, _build_or_tsquery
 from app.services.chunker import chunk_markdown
 from app.services.seed import DEMO_PAYMENT_SPEC
+
+
+def test_build_or_tsquery_extracts_domain_terms():
+    q = _build_or_tsquery("def process_payment(order_id: str, amount: float): return httpx.get(url)")
+    assert " | " in q
+    assert "process_payment" in q
+    assert "float" not in q.split(" | ")
 
 
 def test_chunk_markdown_preserves_sections():
