@@ -43,6 +43,9 @@ export function FollowUpChat({ sessionId, turns, onSend }: FollowUpChatProps) {
               {t.content}
             </div>
           ))}
+          {sending && (
+            <div className="text-xs italic text-slate-400">Agent: Thinking...</div>
+          )}
         </div>
       )}
 

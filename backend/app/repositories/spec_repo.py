@@ -24,6 +24,18 @@ _CODE_STOPWORDS = frozenset(
 )
 
 
+def _build_or_tsquery(query: str, max_terms: int = 16) -> str:
+    tokens = []
+    seen: set[str] = set()
+    for w in _WORD_RE.findall(query.lower()):
+        if len(w) >= 3 and w not in _CODE_STOPWORDS and w not in seen:
+            seen.add(w)
+            tokens.append(w)
+        if len(tokens) >= max_terms:
+            break
+    return " | ".join(tokens)
+
+
 @dataclass
 class RetrievedChunk:
     chunk_id: str
@@ -196,6 +208,7 @@ class PostgresSpecRepository:
         min_sim = threshold if threshold is not None else settings.similarity_threshold
         q_vecs = await embed_texts([query], allow_remote=True)
         q_vec_str = "[" + ",".join(f"{x:.6f}" for x in q_vecs[0]) + "]"
+        or_query = _build_or_tsquery(query) or "specification"
 
         sql = text(
             """
@@ -215,8 +228,8 @@ class PostgresSpecRepository:
             fts AS (
                 SELECT
                     sc.id,
-                    ts_rank_cd(sc.search_tsv, plainto_tsquery('english', :qtext)) AS fts_rank,
-                    ROW_NUMBER() OVER (ORDER BY ts_rank_cd(sc.search_tsv, plainto_tsquery('english', :qtext)) DESC) AS r_fts
+                    ts_rank_cd(sc.search_tsv, to_tsquery('english', :qtext)) AS fts_rank,
+                    ROW_NUMBER() OVER (ORDER BY ts_rank_cd(sc.search_tsv, to_tsquery('english', :qtext)) DESC) AS r_fts
                 FROM spec_chunks sc, proj
                 WHERE sc.project_id = proj.id
             )
@@ -228,7 +241,7 @@ class PostgresSpecRepository:
                 (1.0 / (60.0 + vec.r_vec) + 1.0 / (60.0 + fts.r_fts)) AS rrf_score
             FROM vec
             JOIN fts ON vec.id = fts.id
-            WHERE vec.sim >= :min_sim OR fts.fts_rank > 0.05
+            WHERE vec.sim >= :min_sim OR fts.fts_rank > 0.01
             ORDER BY rrf_score DESC
             LIMIT :top_k
             """
@@ -239,7 +252,7 @@ class PostgresSpecRepository:
             rows = (
                 await session.execute(
                     sql,
-                    {"slug": project_slug, "qvec": q_vec_str, "qtext": query, "min_sim": min_sim, "top_k": top_k},
+                    {"slug": project_slug, "qvec": q_vec_str, "qtext": or_query, "min_sim": min_sim, "top_k": top_k},
                 )
             ).mappings().all()
 

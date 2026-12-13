@@ -59,6 +59,7 @@ export function App() {
   const [codeInput, setCodeInput] = useState(DEMO_BUGGY_CODE);
   const [customSpec, setCustomSpec] = useState("");
   const [isRunning, setIsRunning] = useState(false);
+  const [apiConnected, setApiConnected] = useState<boolean | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
   const [visitedNodes, setVisitedNodes] = useState<string[]>([]);
@@ -72,10 +73,12 @@ export function App() {
     try {
       const items = await listProjects();
       setProjects(items);
+      setApiConnected(true);
       if (items.length > 0 && !items.some((p) => p.slug === selectedSlug)) {
         setSelectedSlug(items[0].slug);
       }
     } catch (err) {
+      setApiConnected(false);
       setErrorMsg(
         err instanceof Error ? err.message : "Could not connect to API server",
       );
@@ -146,8 +149,13 @@ export function App() {
   const handleSendChat = async (message: string) => {
     if (!report?.session_id) return;
     setChatTurns((prev) => [...prev, { role: "user", content: message }]);
-    const res = await sendFollowUpChat(report.session_id, message);
-    setChatTurns((prev) => [...prev, { role: "assistant", content: res.reply }]);
+    try {
+      const res = await sendFollowUpChat(report.session_id, message);
+      setChatTurns((prev) => [...prev, { role: "assistant", content: res.reply }]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to get reply";
+      setChatTurns((prev) => [...prev, { role: "assistant", content: `Error: ${msg}` }]);
+    }
   };
 
   return (
@@ -165,9 +173,21 @@ export function App() {
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
+              apiConnected === false
+                ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+            }`}
+          >
             <CheckCircle2 className="h-3.5 w-3.5" />
-            Ready
+            {isRunning
+              ? "Auditing..."
+              : apiConnected === false
+                ? "API Offline"
+                : apiConnected === true
+                  ? "API Connected"
+                  : "Connecting..."}
           </span>
         </div>
       </header>
