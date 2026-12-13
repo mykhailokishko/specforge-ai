@@ -1,4 +1,5 @@
-import { Play, Sparkles, Upload } from "lucide-react";
+import { CheckCircle2, Play, Sparkles, Upload } from "lucide-react";
+import { useState } from "react";
 import type { ProjectOut } from "../types/audit";
 
 interface SpecPanelProps {
@@ -28,21 +29,29 @@ export function SpecPanel({
   onRunAudit,
   isRunning,
 }: SpecPanelProps) {
+  const [savedBanner, setSavedBanner] = useState(false);
+
+  const handleSaveSpec = async () => {
+    await onIndexSpec();
+    setSavedBanner(true);
+    setTimeout(() => setSavedBanner(false), 2500);
+  };
+
   return (
-    <div className="flex flex-col gap-4 rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+    <div className="flex flex-col gap-4 rounded-xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col gap-1">
           <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Spec Project
+            1. Choose Specification
           </label>
           <select
             value={selectedSlug}
             onChange={(e) => onSelectSlug(e.target.value)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100"
+            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
           >
             {projects.map((p) => (
               <option key={p.slug} value={p.slug}>
-                {p.name} ({p.chunk_count} chunks)
+                {p.name} ({p.chunk_count} rules)
               </option>
             ))}
           </select>
@@ -51,51 +60,60 @@ export function SpecPanel({
         <button
           type="button"
           onClick={onLoadDemo}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-300 hover:bg-indigo-500/20"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-2 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/20"
         >
           <Sparkles className="h-3.5 w-3.5" />
-          Load Demo FinTech Spec &amp; Buggy Code
+          Load Demo Example
         </button>
       </div>
 
       <div>
         <div className="mb-1.5 flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Code Diff / Feature Request
+            2. Paste Code or Feature Request
           </span>
           <span className="text-[11px] text-slate-500">
-            Scrubbed by Go Edge Gateway before LLM
+            Secrets &amp; API keys are auto-redacted
           </span>
         </div>
         <textarea
           value={codeInput}
           onChange={(e) => onCodeChange(e.target.value)}
           rows={11}
-          placeholder="Paste Python/TS code diff or feature request..."
-          className="w-full rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+          placeholder="Paste your code snippet, git diff, or feature description here..."
+          className="w-full rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-200 focus:border-indigo-500 focus:outline-none"
         />
       </div>
 
       <details className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-        <summary className="cursor-pointer text-xs font-medium text-slate-300">
-          Update / Index Custom Markdown Spec
+        <summary className="cursor-pointer text-xs font-medium text-slate-300 hover:text-white">
+          + Add or Update Specification Rules
         </summary>
-        <div className="mt-2 flex flex-col gap-2">
+        <div className="mt-2.5 flex flex-col gap-2">
           <textarea
             value={customSpec}
             onChange={(e) => onCustomSpecChange(e.target.value)}
             rows={5}
-            placeholder="# My API Specification..."
-            className="w-full rounded-lg border border-slate-800 bg-slate-950 p-2 font-mono text-xs text-slate-200"
+            placeholder="# API Specification&#10;&#10;## Security&#10;- All endpoints must validate JWT..."
+            className="w-full rounded-lg border border-slate-800 bg-slate-950 p-2.5 font-mono text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
           />
-          <button
-            type="button"
-            onClick={() => void onIndexSpec()}
-            className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            Index Spec into pgvector
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              disabled={!customSpec.trim()}
+              onClick={() => void handleSaveSpec()}
+              className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Save &amp; Index Specification
+            </button>
+            {savedBanner && (
+              <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Specification saved!
+              </span>
+            )}
+          </div>
         </div>
       </details>
 
@@ -103,10 +121,10 @@ export function SpecPanel({
         type="button"
         disabled={isRunning || !codeInput.trim()}
         onClick={() => void onRunAudit()}
-        className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+        className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500 disabled:opacity-50"
       >
         <Play className="h-4 w-4" />
-        {isRunning ? "Running State Graph Audit..." : "Run Spec-Driven Audit"}
+        {isRunning ? "Auditing Code..." : "3. Run Audit"}
       </button>
     </div>
   );
