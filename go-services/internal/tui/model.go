@@ -40,13 +40,44 @@ type chatReplyMsg struct {
 }
 
 // Model represents the full-screen Bubble Tea TUI state.
+type demoSnippet struct {
+	label       string
+	projectSlug string
+	code        string
+}
+
+var demoSnippets = []demoSnippet{
+	{
+		label:       "Buggy Payment",
+		projectSlug: "payment-idempotency-api",
+		code:        "def process_payment(order_id: str, amount: float):\n    # Missing idempotency check & float used for money\n    return {\"status\": \"ok\"}",
+	},
+	{
+		label:       "Compliant Payment",
+		projectSlug: "payment-idempotency-api",
+		code:        "from decimal import Decimal\ndef process_payment(idempotency_key: str, amount: Decimal):\n    if amount <= 0: raise ValueError('invalid')\n    # SELECT FOR UPDATE on idempotency_key\n    return {'status': 'charged'}",
+	},
+	{
+		label:       "JWT & IDOR Flaw",
+		projectSlug: "jwt-auth-middleware",
+		code:        "def get_invoice(invoice_id: str, token: str, current_user):\n    claims = jwt.decode(token, SECRET, options={'verify_exp': False})\n    return db.query(Invoice).filter(Invoice.id == invoice_id).first()",
+	},
+	{
+		label:       "Task Tracker",
+		projectSlug: "task-tracker-api",
+		code:        "def update_task(task_id: str, status: str):\n    return db.execute('SELECT * FROM tasks').fetchall()",
+	},
+}
+
 type Model struct {
 	api         *client.Client
 	projects    []client.Project
 	cursor      int
+	demoIdx     int
 	codeInput   string
 	chatInput   string
 	chatMode    bool
+	showHelp    bool
 	running     bool
 	statusMsg   string
 	traceEvents []string
@@ -57,7 +88,7 @@ type Model struct {
 }
 
 func NewModel(api *client.Client, initialFile string) Model {
-	code := "def process_payment(order_id: str, amount: float):\n    # Missing idempotency check & float used for money\n    return {\"status\": \"ok\"}"
+	code := demoSnippets[0].code
 	if initialFile != "" {
 		if data, err := os.ReadFile(initialFile); err == nil {
 			code = string(data)
@@ -87,7 +118,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusMsg = fmt.Sprintf("Gateway error: %v", msg.err)
 		} else {
 			m.projects = msg.projects
-			m.statusMsg = fmt.Sprintf("Loaded %d projects. Press [Enter] to run audit, [c] for follow-up chat, [q] to quit.", len(m.projects))
+			m.statusMsg = fmt.Sprintf("Loaded %d projects. [Enter] audit · [d] demo snippet · [c] chat · [?] help · [q] quit", len(m.projects))
 		}
 	case auditFinishedMsg:
 		m.running = false
@@ -126,9 +157,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 			case tea.KeyBackspace:
-				if len(m.chatInput) > 0 {
-					m.chatInput = m.chatInput[:len(m.chatInput)-1]
+				runes := []rune(m.chatInput)
+				if len(runes) > 0 {
+					m.chatInput = string(runes[:len(runes)-1])
 				}
+			case tea.KeySpace:
+				m.chatInput += " "
 			default:
 				if msg.Type == tea.KeyRunes {
 					m.chatInput += string(msg.Runes)
@@ -140,6 +174,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
+		case "?", "h":
+			m.showHelp = !m.showHelp
+		case "d":
+			m.demoIdx = (m.demoIdx + 1) % len(demoSnippets)
+			snip := demoSnippets[m.demoIdx]
+			m.codeInput = snip.code
+			for i, p := range m.projects {
+				if p.Slug == snip.projectSlug {
+					m.cursor = i
+					break
+				}
+			}
+			m.statusMsg = fmt.Sprintf("Loaded demo snippet: %s (%s). Press [Enter] to audit.", snip.label, snip.projectSlug)
 		case "up", "k":
 			if m.cursor > 0 {
 				m.cursor--
@@ -204,8 +251,11 @@ func (m Model) View() string {
 			badge = warnStyle.Render(m.report.Status)
 		}
 		var repLines []string
-		repLines = append(repLines, fmt.Sprintf("Status: %s | Score: %d/100 | Model: %s | CacheHit: %v | Fallback: %v",
-			badge, m.report.ComplianceScore, m.report.Telemetry.ModelUsed, m.report.Telemetry.CacheHit, m.report.Telemetry.FallbackUsed))
+		repLines = append(repLines, fmt.Sprintf("Status: %s | Score: %d/100 | OutOfSpec: %v | Model: %s | CacheHit: %v",
+			badge, m.report.ComplianceScore, m.report.NotInSpec, m.report.Telemetry.ModelUsed, m.report.Telemetry.CacheHit))
+		if m.report.Summary != "" {
+			repLines = append(repLines, mutedStyle.Render(m.report.Summary))
+		}
 		for _, v := range m.report.Violations {
 			repLines = append(repLines, fmt.Sprintf("  [%s] %s — %s", v.Severity, v.RuleViolated, v.Explanation))
 		}
@@ -219,6 +269,21 @@ func (m Model) View() string {
 	}
 	if m.chatMode {
 		b.WriteString(activeStyle.Render("Ask > " + m.chatInput + "_"))
+		b.WriteString("\n")
+	}
+
+	if m.showHelp {
+		helpText := strings.Join([]string{
+			"Shortcuts: [↑/↓] Select Spec · [Enter] Run Audit · [d] Cycle Demo Snippet · [c] Follow-Up Chat · [?] Toggle Help · [q] Quit",
+			"One-Liners:",
+			"  CLI Audit:  specforge audit --ci --project payment-idempotency-api --file evals/sample_buggy.py",
+			"  PR Diff:    specforge audit --project payment-idempotency-api --diff-base main --json",
+			"  PR Bot:     uv run python -m app.pr_bot --project payment-idempotency-api --base-ref main --fail-on-fail",
+			"  MCP Server: uv run --directory backend python -m app.mcp_server",
+			"Author: Mykhailo Kishko (https://github.com/mykhailokishko) · Repo: https://github.com/mykhailokishko/specforge-ai",
+		}, "\n")
+		b.WriteString("\n")
+		b.WriteString(panelStyle.Render(mutedStyle.Render(helpText)))
 		b.WriteString("\n")
 	}
 
