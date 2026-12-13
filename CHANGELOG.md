@@ -5,6 +5,14 @@ All notable changes to **SpecForge AI** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Enhanced `specforge` Go CLI (`go-services/cmd/specforge`, `internal/client`)**:
+  - Added `specforge projects` to list indexed specifications and `specforge chat <session-id> --message "..."` for terminal follow-up Q&A with local secret scrubbing.
+  - Added `--diff-base <ref>` (audit `git diff <ref>...HEAD`) and `--json` output mode to `specforge audit`.
+  - Handled structured `event: error` SSE frames in `client.StreamAudit`.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added
