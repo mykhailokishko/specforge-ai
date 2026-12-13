@@ -54,6 +54,13 @@ class SpecAuditStateGraph:
         self.llm = llm_client or GeminiLLMClient()
 
     async def run_stream(self, project_slug: str, code_or_task: str) -> AsyncIterator[str]:
+        try:
+            async for frame in self._run_stream_inner(project_slug, code_or_task):
+                yield frame
+        except Exception as exc:
+            yield format_sse("error", {"detail": f"Audit pipeline failed: {type(exc).__name__}"})
+
+    async def _run_stream_inner(self, project_slug: str, code_or_task: str) -> AsyncIterator[str]:
         scrubbed = scrub_text(code_or_task)
         state = AgentState(
             session_id="",
