@@ -1,4 +1,4 @@
-import { Shield } from "lucide-react";
+import { CheckCircle2, Shield } from "lucide-react";
 import { useEffect, useState } from "react";
 import { listProjects, sendFollowUpChat, streamAudit, upsertProject } from "./api/client";
 import { AgentTracePanel } from "./components/AgentTracePanel";
@@ -41,7 +41,9 @@ export function App() {
         setSelectedSlug(items[0].slug);
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to connect to Go Gateway");
+      setErrorMsg(
+        err instanceof Error ? err.message : "Could not connect to API server",
+      );
     }
   };
 
@@ -69,7 +71,7 @@ export function App() {
       setSelectedSlug(created.slug);
       setCustomSpec("");
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to index spec");
+      setErrorMsg(err instanceof Error ? err.message : "Failed to save specification");
     }
   };
 
@@ -115,19 +117,22 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800 bg-slate-900/80 px-6 py-3.5">
+      <header className="border-b border-slate-800 bg-slate-900/80 px-6 py-4">
         <div className="mx-auto flex max-w-7xl items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <Shield className="h-6 w-6 text-indigo-400" />
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-400">
+              <Shield className="h-5 w-5" />
+            </div>
             <div>
               <h1 className="text-base font-bold tracking-tight">SpecForge AI</h1>
               <p className="text-xs text-slate-400">
-                Go Edge Gateway → FastAPI State Graph → Hybrid RAG (pgvector) → Gemini
+                Automated specification compliance &amp; code audit assistant
               </p>
             </div>
           </div>
-          <span className="rounded-full border border-slate-700 bg-slate-950 px-3 py-1 text-xs text-slate-300">
-            Empat AI Bootcamp 2027
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            Ready
           </span>
         </div>
       </header>
@@ -161,6 +166,18 @@ export function App() {
             telemetry={report?.telemetry ?? null}
             rateLimitWaitMs={rateLimitWaitMs}
           />
+
+          {!report && !isRunning && (
+            <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/40 p-6 text-center">
+              <p className="text-sm font-medium text-slate-300">
+                Click &ldquo;3. Run Audit&rdquo; to inspect your code
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                You&apos;ll see a compliance score, detected issues with suggested fixes,
+                generated regression tests, and a follow-up chat.
+              </p>
+            </div>
+          )}
 
           {report && <AuditReportCard report={report} />}
 
