@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AuditReport } from "../types/audit";
-import { formatGitHubPRReview } from "./prFormatter";
+import { formatGitHubPRReview, formatPlainTextReport } from "./prFormatter";
 
 describe("formatGitHubPRReview", () => {
   it("formats violations, patch diff, and telemetry into Markdown", () => {
@@ -38,5 +38,9 @@ describe("formatGitHubPRReview", () => {
     expect(md).toContain("[BLOCKER] Payment Idempotency");
     expect(md).toContain("```diff");
     expect(md).toContain("gemini-2.5-flash");
+
+    const txt = formatPlainTextReport(report);
+    expect(txt).toContain("SPECFORGE AI AUDIT REPORT - FAIL");
+    expect(txt).not.toContain("```diff");
   });
 });

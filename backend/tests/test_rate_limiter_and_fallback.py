@@ -69,3 +69,56 @@ async def test_single_flight_cache_deduplicates_concurrent_identical_requests():
 
     assert call_count == 1
     assert sum(1 for r in results if r.telemetry.cache_hit) == 7
+
+
+async def test_gemini_timeout_triggers_retries_and_mock_fallback():
+    cache = AuditResponseCache()
+    limiter = SlidingWindowRateLimiter(max_requests=100, window_seconds=1.0, min_interval=0.0)
+    client = GeminiLLMClient(rate_limiter=limiter, cache=cache)
+
+    calls: list[str] = []
+
+    async def slow_call(model_name: str, prompt: str):
+        calls.append(model_name)
+        await asyncio.sleep(0.2)
+        raise TimeoutError("simulated timeout")
+
+    with (
+        patch("app.services.llm_client.settings.llm_provider", "gemini"),
+        patch("app.services.llm_client.settings.gemini_api_key", "fake-key"),
+        patch("app.services.llm_client.settings.gemini_max_retries", 2),
+        patch("app.services.llm_client.settings.gemini_allow_mock_fallback", True),
+        patch.object(client, "_call_gemini_structured", side_effect=slow_call),
+    ):
+        res = await client.audit_code("Payment spec idempotency", "def pay(amount: float): pass")
+
+    assert len(calls) == 4  # 2 retries on primary + 2 retries on fallback model
+    assert res.telemetry.fallback_used is True
+    assert res.telemetry.model_used == "deterministic-mock"
+    assert res.report.status == "FAIL"
+
+
+async def test_gemini_unavailable_exhausts_retries_and_falls_back_to_mock():
+    cache = AuditResponseCache()
+    limiter = SlidingWindowRateLimiter(max_requests=100, window_seconds=1.0, min_interval=0.0)
+    client = GeminiLLMClient(rate_limiter=limiter, cache=cache)
+
+    calls: list[str] = []
+
+    async def unavailable_call(model_name: str, prompt: str):
+        calls.append(model_name)
+        raise RuntimeError("503 Service Unavailable")
+
+    with (
+        patch("app.services.llm_client.settings.llm_provider", "gemini"),
+        patch("app.services.llm_client.settings.gemini_api_key", "fake-key"),
+        patch("app.services.llm_client.settings.gemini_max_retries", 3),
+        patch("app.services.llm_client.settings.gemini_allow_mock_fallback", True),
+        patch.object(client, "_call_gemini_structured", side_effect=unavailable_call),
+    ):
+        res = await client.audit_code("Payment spec idempotency", "def pay(amount: float): pass")
+
+    assert len(calls) == 6  # 3 retries on primary + 3 retries on lite fallback
+    assert res.telemetry.fallback_used is True
+    assert res.telemetry.model_used == "deterministic-mock"
+

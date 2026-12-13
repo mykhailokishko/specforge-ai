@@ -29,3 +29,33 @@ export function formatGitHubPRReview(report: AuditReport): string {
   );
   return lines.join("\n");
 }
+
+export function formatPlainTextReport(report: AuditReport): string {
+  const lines: string[] = [
+    `SPECFORGE AI AUDIT REPORT - ${report.status} (${report.compliance_score}/100)`,
+    "=".repeat(60),
+    report.summary,
+    "",
+  ];
+
+  if (report.violations.length === 0) {
+    lines.push("No specification violations detected.");
+  } else {
+    lines.push("FINDINGS:");
+    for (const v of report.violations) {
+      lines.push(`* [${v.severity}] ${v.rule_violated} (${v.line_hint || "general"})`);
+      lines.push(`  Reason: ${v.explanation}`);
+      lines.push(`  Fix:    ${v.suggested_fix}`);
+    }
+  }
+
+  if (report.patch_diff) {
+    lines.push("", "SUGGESTED PATCH:", report.patch_diff);
+  }
+
+  lines.push(
+    "",
+    `Telemetry: ${report.telemetry.model_used} | ${report.telemetry.tool_calls} tool calls | ${report.telemetry.latency_ms}ms`,
+  );
+  return lines.join("\n");
+}

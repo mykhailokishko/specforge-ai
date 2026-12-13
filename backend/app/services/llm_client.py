@@ -268,15 +268,18 @@ class GeminiLLMClient:
         from google.genai import types
 
         client = self._build_client()
-        response = await asyncio.to_thread(
-            client.models.generate_content,
-            model=model_name,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=AuditReport,
-                temperature=0.1,
+        response = await asyncio.wait_for(
+            asyncio.to_thread(
+                client.models.generate_content,
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=AuditReport,
+                    temperature=0.1,
+                ),
             ),
+            timeout=settings.gemini_timeout_sec,
         )
         parsed = AuditReport.model_validate_json(response.text)
         tokens = 0
@@ -325,11 +328,12 @@ class GeminiLLMClient:
             models_to_try = [settings.gemini_primary_model, settings.gemini_fallback_model]
             total_wait_ms = 0
             fallback_used = False
+            max_attempts = max(1, settings.gemini_max_retries)
 
             for idx, model_name in enumerate(models_to_try):
                 if idx > 0:
                     fallback_used = True
-                for attempt in range(2):
+                for attempt in range(max_attempts):
                     total_wait_ms += await self.rate_limiter.acquire()
                     try:
                         report, tokens = await self._call_gemini_structured(model_name, prompt)
@@ -348,10 +352,20 @@ class GeminiLLMClient:
                                 redactions=redactions,
                             ),
                         )
+                    except TimeoutError:
+                        if attempt + 1 < max_attempts:
+                            backoff = min(2.0, 0.2 * (2**attempt))
+                            await asyncio.sleep(backoff)
+                            total_wait_ms += int(backoff * 1000)
+                            continue
+                        break
                     except Exception as exc:
                         err_str = str(exc).lower()
-                        is_rate_or_transient = any(k in err_str for k in ("429", "resource_exhausted", "503", "timeout"))
-                        if is_rate_or_transient and attempt == 0:
+                        is_retryable = any(
+                            k in err_str
+                            for k in ("429", "resource_exhausted", "503", "unavailable", "timeout", "connection")
+                        )
+                        if is_retryable and attempt + 1 < max_attempts:
                             backoff = min(2.0, 0.25 * (2**attempt) + random.uniform(0, 0.1))
                             await asyncio.sleep(backoff)
                             total_wait_ms += int(backoff * 1000)
@@ -377,10 +391,13 @@ class GeminiLLMClient:
                 f"Spec:\n{spec_context}\n\nCode:\n{code_or_task}\n\n"
                 f"Developer question: {question}\nAnswer concisely."
             )
-            resp = await asyncio.to_thread(
-                client.models.generate_content,
-                model=settings.gemini_fallback_model,
-                contents=prompt,
+            resp = await asyncio.wait_for(
+                asyncio.to_thread(
+                    client.models.generate_content,
+                    model=settings.gemini_fallback_model,
+                    contents=prompt,
+                ),
+                timeout=settings.gemini_timeout_sec,
             )
             return resp.text or "", settings.gemini_fallback_model
         except Exception:
