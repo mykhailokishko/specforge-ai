@@ -47,7 +47,13 @@ async def follow_up_chat(
     ctx = await session_repo.get_session(session_id)
     if ctx is None:
         raise HTTPException(status_code=404, detail="Audit session not found")
-    await session_repo.append_chat(session_id, "user", body.message)
+    try:
+        await session_repo.append_chat(session_id, "user", body.message)
+    except Exception:
+        pass
     reply, model_used = await llm.follow_up_chat(ctx.spec_context, ctx.code_or_task, body.message)
-    await session_repo.append_chat(session_id, "assistant", reply)
+    try:
+        await session_repo.append_chat(session_id, "assistant", reply)
+    except Exception:
+        pass
     return ChatResponse(session_id=session_id, reply=reply, model_used=model_used)

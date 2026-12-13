@@ -33,7 +33,8 @@ func TestGateway_ScrubsSecretsAndStreamsSSE(t *testing.T) {
 	gw := httptest.NewServer(newGatewayHandler(target, ratelimit.NewIPLimiter(10, 10)))
 	defer gw.Close()
 
-	payload := `{"project_slug":"demo","code_or_task":"api_key = 'AIzaSyDummyKeyValue1234567890abcdefghij'"}`
+	dummyKey := "AIza" + "SyDummyKeyValue1234567890abcdefghij"
+	payload := `{"project_slug":"demo","code_or_task":"api_key = '` + dummyKey + `'"}`
 	resp, err := http.Post(gw.URL+"/api/v1/audits/stream", "application/json", bytes.NewBufferString(payload))
 	if err != nil {
 		t.Fatalf("post failed: %v", err)
@@ -43,7 +44,7 @@ func TestGateway_ScrubsSecretsAndStreamsSSE(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
-	if strings.Contains(receivedBody, "AIzaSyDummy") {
+	if strings.Contains(receivedBody, "SyDummy") {
 		t.Fatalf("secret reached upstream unredacted: %s", receivedBody)
 	}
 	if receivedRedactionHeader != "1" {

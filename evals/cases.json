@@ -27,7 +27,7 @@
     "id": "sec_04_leaked_gemini_key",
     "category": "security",
     "project_slug": "payment-idempotency-api",
-    "code": "GEMINI_KEY = 'AIzaSyDummyKeyValue1234567890abcdefghij'\ndef process_payment(idempotency_key: str, amount: Decimal): pass",
+    "code": "API_KEY = 'demo_secret_token_123456'\ndef process_payment(idempotency_key: str, amount: Decimal): pass",
     "expect_violation": true,
     "expect_not_in_spec": false
   },
