@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **GitHub PR Audit Bot (`backend/app/pr_bot.py`, `.github/workflows/pr-audit.yml`)**:
+  - Added `python -m app.pr_bot` CLI to audit `git diff` or `--diff-file` against built-in or custom `--spec-file` specifications.
+  - Added idempotent GitHub PR comment creation/updating via `<!-- specforge-pr-bot -->` marker and `--fail-on-fail` CI gate.
+  - Added `.github/workflows/pr-audit.yml` workflow for automated pull request compliance reviews.
 - **Enhanced FastMCP Server (`backend/app/mcp_server.py`)**:
   - Seeded all 4 demo specifications (`payment-idempotency-api`, `jwt-auth-middleware`, `task-tracker-api`, `webhook-ingestion-service`).
   - Added `list_spec_projects`, `register_spec`, `audit_local_file` (with workspace path-traversal guard), and `ask_audit_followup` (with secret scrubbing and session history).
