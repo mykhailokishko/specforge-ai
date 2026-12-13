@@ -1,0 +1,44 @@
+package client
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestStreamAudit_ParsesChunkedSSEAndFinalReport(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+
+		events := []string{
+			"event: node_started\ndata: {\"node\":\"RetrieveSpec\"}\n\n",
+			"event: rate_limit_wait\ndata: {\"wait_ms\":450}\n\n",
+			"event: final_report\ndata: {\"session_id\":\"sess-1\",\"status\":\"FAIL\",\"compliance_score\":42,\"violations\":[{\"severity\":\"BLOCKER\",\"rule_violated\":\"Idempotency\",\"explanation\":\"Missing lock\"}],\"telemetry\":{\"model_used\":\"gemini-2.5-flash\",\"fallback_used\":false}}\n\n",
+		}
+		for _, e := range events {
+			_, _ = fmt.Fprint(w, e)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}))
+	defer srv.Close()
+
+	c := New(srv.URL)
+	var seen []string
+	report, err := c.StreamAudit(context.Background(), "demo", "def pay(): pass", func(ev SSEEvent) {
+		seen = append(seen, ev.Event)
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(seen) != 3 {
+		t.Fatalf("expected 3 events, got %d (%v)", len(seen), seen)
+	}
+	if report.Status != "FAIL" || report.ComplianceScore != 42 || len(report.Violations) != 1 {
+		t.Fatalf("unexpected report: %+v", report)
+	}
+}
