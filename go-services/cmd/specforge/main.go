@@ -226,6 +226,12 @@ func main() {
 				for _, v := range report.Violations {
 					fmt.Fprintf(&sb, "- [%s] %s: %s\n  Fix: %s\n", v.Severity, v.RuleViolated, v.Explanation, v.SuggestedFix)
 				}
+				if len(report.ClarifyingQuestions) > 0 {
+					sb.WriteString("\nClarifying Questions:\n")
+					for i, q := range report.ClarifyingQuestions {
+						fmt.Fprintf(&sb, "  %d. %s\n", i+1, q)
+					}
+				}
 				rendered = sb.String()
 			}
 

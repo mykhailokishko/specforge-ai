@@ -47,3 +47,18 @@ async def test_out_of_spec_meaningful_text_and_step4_trace_span():
     assert report.status == "WARN"
     assert report.violations == []
     assert visited == ["RetrieveSpec", "AuditCodeDiff", "FinalizePassReport"]
+
+
+async def test_underspecified_feature_idea_returns_needs_clarification():
+    from app.services.seed import DEMO_TASK_TRACKER_SPEC
+
+    spec_repo = InMemorySpecRepository()
+    sess_repo = InMemorySessionRepository()
+    await spec_repo.upsert_project("task-tracker-api", "Task Tracker API", "", DEMO_TASK_TRACKER_SPEC)
+
+    graph = SpecAuditStateGraph(spec_repo=spec_repo, session_repo=sess_repo)
+    idea = "хочу таск трекер\n1. буде sql захист\n2. я буду класно та зручно записувати"
+    report, _ = await graph.run_once("task-tracker-api", idea)
+    assert report.status == "NEEDS_CLARIFICATION"
+    assert report.compliance_score < 70
+    assert len(report.clarifying_questions) >= 3

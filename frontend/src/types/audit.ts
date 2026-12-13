@@ -1,5 +1,5 @@
 export type Severity = "BLOCKER" | "WARNING" | "SUGGESTION";
-export type AuditStatus = "PASS" | "WARN" | "FAIL";
+export type AuditStatus = "PASS" | "WARN" | "FAIL" | "NEEDS_CLARIFICATION";
 
 export interface Violation {
   severity: Severity;
@@ -43,6 +43,7 @@ export interface AuditReport {
   not_in_spec: boolean;
   summary: string;
   violations: Violation[];
+  clarifying_questions?: string[];
   generated_tests: string[];
   patch_diff: string;
   telemetry: Telemetry;
