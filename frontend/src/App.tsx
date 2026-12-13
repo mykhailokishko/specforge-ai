@@ -1,4 +1,4 @@
-import { CheckCircle2, ExternalLink, HelpCircle, Shield } from "lucide-react";
+import { CheckCircle2, ExternalLink, HelpCircle, Mail, Shield } from "lucide-react";
 import { useEffect, useState } from "react";
 import { listProjects, sendFollowUpChat, streamAudit, upsertProject } from "./api/client";
 import { AgentTracePanel } from "./components/AgentTracePanel";
@@ -124,10 +124,12 @@ export function App() {
     }
   };
 
+  const supportMailto = `mailto:myhaylokishko@gmail.com?subject=${encodeURIComponent("Помилка у <опишіть проблему>")}`;
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
       <header className="border-b border-slate-800 bg-slate-900/80 px-6 py-4">
-        <div className="mx-auto flex max-w-7xl items-center justify-between">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-400">
               <Shield className="h-5 w-5" />
@@ -148,6 +150,13 @@ export function App() {
               <HelpCircle className="h-3.5 w-3.5" />
               CLI / PR Bot / MCP
             </button>
+            <a
+              href={supportMailto}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-950 px-3 py-1 text-xs font-medium text-slate-200 transition hover:border-indigo-500/50 hover:text-white"
+            >
+              <Mail className="h-3.5 w-3.5 text-indigo-400" />
+              Підтримка
+            </a>
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
                 apiConnected === false
@@ -168,7 +177,7 @@ export function App() {
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-7xl grid-cols-1 gap-6 p-6 lg:grid-cols-2">
+      <main className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 gap-6 p-6 lg:grid-cols-2">
         <SpecPanel
           projects={projects}
           selectedSlug={selectedSlug}
@@ -222,7 +231,7 @@ export function App() {
         </div>
       </main>
 
-      <footer className="border-t border-slate-800/80 bg-slate-900/50 px-6 py-3 text-xs text-slate-400">
+      <footer className="mt-auto border-t border-slate-800/80 bg-slate-900/50 px-6 py-3 text-xs text-slate-400">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
           <span>
             Built by{" "}
