@@ -1,6 +1,15 @@
 # SpecForge AI
 
-**Spec-Driven Development (SDD) Copilot & Code Audit Agent** built with **Go** (Edge Security Gateway + Bubble Tea TUI/CLI), **Python FastAPI** (Explicit State Graph + Hybrid RAG + Gemini API), **PostgreSQL (`pgvector`)**, and **React + TypeScript**.
+**Spec-Driven Development (SDD) Compliance Auditor & Copilot** built with **Go** (Edge Security Gateway + Bubble Tea TUI/CLI), **Python FastAPI** (Explicit State Graph + Hybrid RAG + Gemini API), **PostgreSQL (`pgvector`)**, and **React + TypeScript**.
+
+## What It Does
+
+SpecForge AI audits **your code, git diffs, or feature plans** strictly against **selected Markdown specifications** (rather than acting as an unconstrained code generator):
+
+1. **Match Spec (`RetrieveSpec`)**: Searches specification rules using Hybrid RAG (`pgvector` HNSW + PostgreSQL `tsvector` GIN with RRF). Unrelated inputs return `Out of Spec` (`WARN`) instead of hallucinated violations.
+2. **Analyze Code (`AuditCodeDiff`)**: Scrubs secrets (`API_KEY`, JWTs, PEM keys, GitHub/Slack tokens) and audits the submission against matched rules using Gemini (`2.5-flash` -> `2.5-flash-lite` -> deterministic mock).
+3. **Suggest Fixes (`GeneratePatchAndTests`)**: Synthesizes patch diffs and `pytest` regression tests when violations are found (or displays `No Fixes Needed` when clean).
+4. **Finalize Report (`FinalizePassReport`)**: Enforces report invariants, emits the final `trace_span`, persists `final_report_json` + checkpoints in PostgreSQL, and enables **Checkpoint Follow-Up Chat** with conversation history.
 
 ## Architecture
 
@@ -12,7 +21,7 @@ flowchart LR
     GW["Go API Gateway (:8080)\nSecret Scrubber + Token Bucket + SSE Proxy"] --> API["FastAPI Backend (:8000)"]
     MCP --> Graph
     API --> Graph["Explicit State Graph\nRetrieve -> Audit -> [Cond] -> Patch/Finalize"]
-    Graph --> RL["Gemini Rate Limiter & SHA-256 Cache\n(2.5-flash -> 2.5-flash-lite -> mock)"]
+    Graph --> RL["Gemini Rate Limiter & LRU SHA-256 Cache\n(2.5-flash -> 2.5-flash-lite -> mock)"]
     Graph --> DB[("PostgreSQL 16\npgvector HNSW + tsvector GIN")]
 ```
 
@@ -23,7 +32,8 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-- **Web UI:** `http://localhost:5173` (clicks through Go Gateway `:8080`)
+- **Web UI:** `http://localhost:5173` (routes through Go Gateway `:8080`)
+  - Includes **4 pre-seeded specifications** (`payment-idempotency-api`, `jwt-auth-middleware`, `task-tracker-api`, `webhook-ingestion-service`) and **5 Quick Demo Scenarios** (`FAIL`, `PASS`, `WARN` Out-of-Spec Guard).
 - **Go CLI & TUI:**
   ```bash
   make cli
@@ -32,7 +42,28 @@ docker compose up --build -d
   ./bin/specforge audit --ci --project payment-idempotency-api --file evals/sample_buggy.py
   ```
 
-## Claude Code MCP Configuration
+## Testing & Evals
+
+```bash
+# Backend unit tests, lint & 14-case eval suite
+cd backend && uv run pytest && uv run ruff check app tests && uv run python ../evals/run_evals.py
+
+# Frontend tests & production build
+cd frontend && npm test -- --run && npm run build
+
+# Go Gateway & scrubber tests
+cd go-services && go test ./...
+```
+
+## Claude Code / IDE MCP Configuration
+
+Available MCP tools in `app.mcp_server`:
+- `list_spec_projects` — list all indexed specifications
+- `register_spec` — index/update a custom Markdown specification
+- `search_spec_rules` — Hybrid RRF search over specification clauses
+- `audit_code_snippet` — audit a code snippet or `git diff`
+- `audit_local_file` — audit a workspace file (with path-traversal protection)
+- `ask_audit_followup` — follow-up Q&A on an audit session
 
 ```json
 {
@@ -44,3 +75,9 @@ docker compose up --build -d
   }
 }
 ```
+
+## Roadmap (Next Feature Branches)
+
+- **CLI**: Extended `specforge` CLI workflows (multi-file diff auditing, local spec validation).
+- **GitHub PR Bot**: Automated PR diff compliance reviews using Markdown/plain-text formatters.
+- **MCP Server**: Enhanced IDE/agent tools for real-time pre-commit spec verification.
