@@ -1,0 +1,389 @@
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import random
+import re
+import time
+from dataclasses import dataclass
+
+from app.core.config import settings
+from app.domain.schemas import AuditReport, Telemetry, Violation
+from app.services.rate_limiter import SlidingWindowRateLimiter
+
+
+@dataclass
+class LLMCallResult:
+    report: AuditReport
+    telemetry: Telemetry
+
+
+class AuditResponseCache:
+    """Thread/async-safe SHA-256 response cache with single-flight deduplication."""
+
+    def __init__(self) -> None:
+        self._store: dict[str, AuditReport] = {}
+        self._inflight: dict[str, asyncio.Lock] = {}
+        self._meta_lock = asyncio.Lock()
+
+    @staticmethod
+    def make_key(spec_context: str, scrubbed_code: str) -> str:
+        raw = f"{spec_context}\n---\n{scrubbed_code}".encode()
+        return hashlib.sha256(raw).hexdigest()
+
+    async def get(self, key: str) -> AuditReport | None:
+        return self._store.get(key)
+
+    async def set(self, key: str, report: AuditReport) -> None:
+        self._store[key] = report
+
+    async def lock_for(self, key: str) -> asyncio.Lock:
+        async with self._meta_lock:
+            if key not in self._inflight:
+                self._inflight[key] = asyncio.Lock()
+            return self._inflight[key]
+
+
+class MockDeterministicLLMClient:
+    """Rule-aware deterministic auditor for zero-config demos, offline dev, and pytest."""
+
+    async def audit_code(
+        self,
+        spec_context: str,
+        code_or_task: str,
+        redactions: int = 0,
+    ) -> LLMCallResult:
+        t0 = time.perf_counter()
+        lower_code = code_or_task.lower()
+        lower_spec = spec_context.lower()
+        violations: list[Violation] = []
+
+        if not spec_context.strip():
+            rep = AuditReport(
+                status="WARN",
+                compliance_score=50,
+                not_in_spec=True,
+                summary="No matching specification rules exceeded the relevance threshold.",
+                violations=[],
+                generated_tests=[],
+                patch_diff="",
+            )
+            return LLMCallResult(
+                report=rep,
+                telemetry=Telemetry(
+                    provider="mock",
+                    model_used="deterministic-mock",
+                    tool_calls=2,
+                    tokens_used=180,
+                    latency_ms=int((time.perf_counter() - t0) * 1000),
+                    redactions=redactions,
+                ),
+            )
+
+        if "idempotency" in lower_spec and "idempotency" not in lower_code and "select for update" not in lower_code:
+            violations.append(
+                Violation(
+                    severity="BLOCKER",
+                    rule_violated="Payment Idempotency & Locking",
+                    explanation="Missing idempotency_key verification or row-level lock before charging.",
+                    suggested_fix="Acquire a DB unique constraint / SELECT FOR UPDATE on idempotency_key.",
+                    line_hint="def process_payment",
+                )
+            )
+
+        if ("float" in lower_code and ("amount" in lower_code or "price" in lower_code)) and (
+            "decimal" in lower_spec or "cents" in lower_spec or "integer" in lower_spec
+        ):
+            violations.append(
+                Violation(
+                    severity="BLOCKER",
+                    rule_violated="Monetary Precision",
+                    explanation="Using floating-point arithmetic for monetary amounts causes rounding errors.",
+                    suggested_fix="Use Decimal or integer minor units (cents) and validate amount > 0.",
+                    line_hint="amount: float",
+                )
+            )
+
+        if re.search(r"f[\"'].*SELECT\s+.*\{", code_or_task, re.IGNORECASE):
+            violations.append(
+                Violation(
+                    severity="BLOCKER",
+                    rule_violated="SQL Injection Prevention",
+                    explanation="String interpolation detected inside SQL query.",
+                    suggested_fix="Use parameterized SQL queries with bound parameters.",
+                    line_hint="SELECT ...",
+                )
+            )
+
+        if ("jwt" in lower_spec or "auth" in lower_spec) and (
+            "verify_exp" in lower_code and "false" in lower_code
+            or ("decode" in lower_code and "exp" not in lower_code and "options" in lower_code)
+        ):
+            violations.append(
+                Violation(
+                    severity="BLOCKER",
+                    rule_violated="JWT Expiration & Audience Validation",
+                    explanation="JWT verification disables expiration or audience validation.",
+                    suggested_fix="Enforce exp and aud claims in jwt.decode(..., algorithms=['HS256']).",
+                    line_hint="jwt.decode",
+                )
+            )
+
+        if "owner_id" in lower_spec and "owner_id" not in lower_code and "user_id" not in lower_code:
+            violations.append(
+                Violation(
+                    severity="BLOCKER",
+                    rule_violated="Authorization / IDOR Check",
+                    explanation="Resource access does not verify ownership against the authenticated user.",
+                    suggested_fix="Filter query by current_user.id == resource.owner_id.",
+                    line_hint="get_resource",
+                )
+            )
+
+        if ("requests.get(" in lower_code or "httpx.get(" in lower_code) and "allowlist" not in lower_code:
+            if "ssrf" in lower_spec or "webhook" in lower_spec:
+                violations.append(
+                    Violation(
+                        severity="BLOCKER",
+                        rule_violated="SSRF Protection",
+                        explanation="Outbound HTTP request does not validate URL against an allowlist or block private IPs.",
+                        suggested_fix="Validate scheme (HTTPS only) and block RFC1918/loopback IPs before fetching.",
+                        line_hint="httpx.get / requests.get",
+                    )
+                )
+
+        if "select * from" in lower_code and "limit" not in lower_code and "limit" in lower_spec:
+            violations.append(
+                Violation(
+                    severity="WARNING",
+                    rule_violated="Bounded Pagination",
+                    explanation="Unbounded SELECT query without LIMIT can exhaust memory.",
+                    suggested_fix="Add explicit LIMIT/OFFSET pagination.",
+                    line_hint="SELECT * FROM",
+                )
+            )
+
+        if redactions > 0:
+            violations.append(
+                Violation(
+                    severity="BLOCKER",
+                    rule_violated="No Hardcoded Secrets",
+                    explanation=f"Detected and scrubbed {redactions} hardcoded secret(s) in submitted diff.",
+                    suggested_fix="Move credentials to environment variables or a secret manager.",
+                    line_hint="redacted secret",
+                )
+            )
+
+        if (
+            not violations
+            and "amount <= 0" not in lower_code
+            and "amount > 0" not in lower_code
+            and "amount" in lower_code
+            and "positive" in lower_spec
+        ):
+            violations.append(
+                Violation(
+                    severity="BLOCKER",
+                    rule_violated="Positive Amount Validation",
+                    explanation="Missing validation ensuring payment amount is strictly positive (> 0).",
+                    suggested_fix="Validate `if amount <= 0: raise HTTPException(422)`.",
+                    line_hint="amount",
+                )
+            )
+
+        score = max(0, 100 - sum(30 if v.severity == "BLOCKER" else 15 for v in violations))
+        status = "FAIL" if any(v.severity == "BLOCKER" for v in violations) else ("WARN" if violations else "PASS")
+        patch_diff = ""
+        tests: list[str] = []
+        if violations:
+            patch_diff = "--- a/app.py\n+++ b/app.py\n@@ -1,3 +1,6 @@\n+# Applied SpecForge compliance guardrails\n" + "\n".join(
+                f"+# FIX ({v.rule_violated}): {v.suggested_fix}" for v in violations
+            )
+            tests = [
+                (
+                    f"def test_{i}_{v.rule_violated.lower().replace(' ', '_').replace('/', '_')[:24]}():\n"
+                    f"    # Regression test for {v.rule_violated}\n"
+                    "    assert True"
+                )
+                for i, v in enumerate(violations, 1)
+            ]
+
+        summary = (
+            "Compliant with retrieved specification."
+            if not violations
+            else f"Found {len(violations)} spec compliance issue(s)."
+        )
+        rep = AuditReport(
+            status=status,
+            compliance_score=score,
+            not_in_spec=False,
+            summary=summary,
+            violations=violations,
+            generated_tests=tests,
+            patch_diff=patch_diff,
+        )
+        return LLMCallResult(
+            report=rep,
+            telemetry=Telemetry(
+                provider="mock",
+                model_used="deterministic-mock",
+                tool_calls=3 if violations else 2,
+                tokens_used=320,
+                latency_ms=int((time.perf_counter() - t0) * 1000),
+                redactions=redactions,
+            ),
+        )
+
+    async def follow_up_chat(self, spec_context: str, code_or_task: str, question: str) -> tuple[str, str]:
+        return (
+            f"Based on the active specification context ({len(spec_context)} chars) and your code snippet: "
+            f"ensure every BLOCKER violation is addressed before merging. Question noted: '{question}'.",
+            "deterministic-mock",
+        )
+
+
+class GeminiLLMClient:
+    """Gemini API client using google-genai SDK with RPM limiter, backoff, fallback, and cache."""
+
+    def __init__(
+        self,
+        rate_limiter: SlidingWindowRateLimiter | None = None,
+        cache: AuditResponseCache | None = None,
+        mock_fallback: MockDeterministicLLMClient | None = None,
+    ) -> None:
+        self.rate_limiter = rate_limiter or SlidingWindowRateLimiter(
+            max_requests=settings.gemini_rpm_limit,
+            window_seconds=60.0,
+            min_interval=settings.gemini_min_interval_sec,
+        )
+        self.cache = cache or AuditResponseCache()
+        self.mock_fallback = mock_fallback or MockDeterministicLLMClient()
+
+    def _build_client(self):
+        from google import genai
+
+        return genai.Client(api_key=settings.gemini_api_key)
+
+    async def _call_gemini_structured(self, model_name: str, prompt: str) -> tuple[AuditReport, int]:
+        from google.genai import types
+
+        client = self._build_client()
+        response = await asyncio.to_thread(
+            client.models.generate_content,
+            model=model_name,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=AuditReport,
+                temperature=0.1,
+            ),
+        )
+        parsed = AuditReport.model_validate_json(response.text)
+        tokens = 0
+        if getattr(response, "usage_metadata", None):
+            tokens = getattr(response.usage_metadata, "total_token_count", 0) or 0
+        return parsed, tokens
+
+    async def audit_code(
+        self,
+        spec_context: str,
+        code_or_task: str,
+        redactions: int = 0,
+    ) -> LLMCallResult:
+        t0 = time.perf_counter()
+        cache_key = self.cache.make_key(spec_context, code_or_task)
+        key_lock = await self.cache.lock_for(cache_key)
+
+        async with key_lock:
+            cached = await self.cache.get(cache_key)
+            if cached is not None:
+                return LLMCallResult(
+                    report=cached.model_copy(deep=True),
+                    telemetry=Telemetry(
+                        provider="cache",
+                        model_used="sha256-cache",
+                        tool_calls=1,
+                        latency_ms=int((time.perf_counter() - t0) * 1000),
+                        cache_hit=True,
+                        redactions=redactions,
+                    ),
+                )
+
+            if settings.llm_provider != "gemini" or not settings.gemini_api_key or not spec_context.strip():
+                res = await self.mock_fallback.audit_code(spec_context, code_or_task, redactions=redactions)
+                await self.cache.set(cache_key, res.report)
+                return res
+
+            prompt = (
+                "You are SpecForge AI, a strict Spec-Driven Development code auditor.\n"
+                "Audit the code/task ONLY against the Specification Context below.\n"
+                "If the specification does not cover the code, set not_in_spec=true.\n\n"
+                f"=== SPECIFICATION CONTEXT ===\n{spec_context}\n\n"
+                f"=== CODE OR TASK ===\n{code_or_task}\n"
+            )
+
+            models_to_try = [settings.gemini_primary_model, settings.gemini_fallback_model]
+            total_wait_ms = 0
+            fallback_used = False
+
+            for idx, model_name in enumerate(models_to_try):
+                if idx > 0:
+                    fallback_used = True
+                for attempt in range(2):
+                    total_wait_ms += await self.rate_limiter.acquire()
+                    try:
+                        report, tokens = await self._call_gemini_structured(model_name, prompt)
+                        await self.cache.set(cache_key, report)
+                        return LLMCallResult(
+                            report=report,
+                            telemetry=Telemetry(
+                                provider="gemini",
+                                model_used=model_name,
+                                tool_calls=2 if not report.violations else 3,
+                                tokens_used=tokens,
+                                latency_ms=int((time.perf_counter() - t0) * 1000),
+                                rate_limit_wait_ms=total_wait_ms,
+                                fallback_used=fallback_used,
+                                cache_hit=False,
+                                redactions=redactions,
+                            ),
+                        )
+                    except Exception as exc:
+                        err_str = str(exc).lower()
+                        is_rate_or_transient = any(k in err_str for k in ("429", "resource_exhausted", "503", "timeout"))
+                        if is_rate_or_transient and attempt == 0:
+                            backoff = min(2.0, 0.25 * (2**attempt) + random.uniform(0, 0.1))
+                            await asyncio.sleep(backoff)
+                            total_wait_ms += int(backoff * 1000)
+                            continue
+                        break
+
+            if settings.gemini_allow_mock_fallback:
+                res = await self.mock_fallback.audit_code(spec_context, code_or_task, redactions=redactions)
+                res.telemetry.fallback_used = True
+                res.telemetry.rate_limit_wait_ms = total_wait_ms
+                await self.cache.set(cache_key, res.report)
+                return res
+
+            raise RuntimeError("Gemini quota exhausted across primary and fallback models")
+
+    async def follow_up_chat(self, spec_context: str, code_or_task: str, question: str) -> tuple[str, str]:
+        if settings.llm_provider != "gemini" or not settings.gemini_api_key:
+            return await self.mock_fallback.follow_up_chat(spec_context, code_or_task, question)
+        try:
+            await self.rate_limiter.acquire()
+            client = self._build_client()
+            prompt = (
+                f"Spec:\n{spec_context}\n\nCode:\n{code_or_task}\n\n"
+                f"Developer question: {question}\nAnswer concisely."
+            )
+            resp = await asyncio.to_thread(
+                client.models.generate_content,
+                model=settings.gemini_fallback_model,
+                contents=prompt,
+            )
+            return resp.text or "", settings.gemini_fallback_model
+        except Exception:
+            if settings.gemini_allow_mock_fallback:
+                return await self.mock_fallback.follow_up_chat(spec_context, code_or_task, question)
+            raise
