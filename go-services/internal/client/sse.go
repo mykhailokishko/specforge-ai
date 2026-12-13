@@ -160,6 +160,7 @@ func (c *Client) StreamAudit(ctx context.Context, projectSlug, codeOrTask string
 	var currentEvent string
 	var dataBuf strings.Builder
 	var finalReport *AuditReport
+	var streamErr error
 
 	flush := func() {
 		raw := strings.TrimSpace(dataBuf.String())
@@ -170,6 +171,13 @@ func (c *Client) StreamAudit(ctx context.Context, projectSlug, codeOrTask string
 		var parsed map[string]any
 		if err := json.Unmarshal([]byte(raw), &parsed); err == nil {
 			ev.Data = parsed
+		}
+		if currentEvent == "error" {
+			detail := raw
+			if msg, ok := parsed["detail"].(string); ok && msg != "" {
+				detail = msg
+			}
+			streamErr = fmt.Errorf("server error: %s", detail)
 		}
 		if currentEvent == "final_report" && raw != "" {
 			var rep AuditReport
@@ -188,6 +196,9 @@ func (c *Client) StreamAudit(ctx context.Context, projectSlug, codeOrTask string
 		line := scanner.Text()
 		if line == "" {
 			flush()
+			if streamErr != nil {
+				return nil, streamErr
+			}
 			continue
 		}
 		if strings.HasPrefix(line, "event:") {
@@ -200,6 +211,9 @@ func (c *Client) StreamAudit(ctx context.Context, projectSlug, codeOrTask string
 		}
 	}
 	flush()
+	if streamErr != nil {
+		return nil, streamErr
+	}
 
 	if err := scanner.Err(); err != nil {
 		return finalReport, err

@@ -38,8 +38,11 @@ docker compose up --build -d
   ```bash
   make cli
   ./bin/specforge doctor
+  ./bin/specforge projects
   ./bin/specforge tui
   ./bin/specforge audit --ci --project payment-idempotency-api --file evals/sample_buggy.py
+  ./bin/specforge audit --project payment-idempotency-api --diff-base main --json
+  ./bin/specforge chat <session-id> --message "How do I fix the BLOCKER?"
   ```
 
 ## Testing & Evals

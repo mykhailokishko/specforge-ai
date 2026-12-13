@@ -42,3 +42,17 @@ func TestStreamAudit_ParsesChunkedSSEAndFinalReport(t *testing.T) {
 		t.Fatalf("unexpected report: %+v", report)
 	}
 }
+
+func TestStreamAudit_SurfacesServerErrorEvent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, "event: error\ndata: {\"detail\":\"Gemini quota exhausted\"}\n\n")
+	}))
+	defer srv.Close()
+
+	c := New(srv.URL)
+	_, err := c.StreamAudit(context.Background(), "demo", "def pay(): pass", nil)
+	if err == nil || err.Error() != "server error: Gemini quota exhausted" {
+		t.Fatalf("expected server error detail, got: %v", err)
+	}
+}
