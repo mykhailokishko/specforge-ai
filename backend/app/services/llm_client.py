@@ -411,6 +411,7 @@ class GeminiLLMClient:
             total_wait_ms = 0
             fallback_used = False
             max_attempts = max(1, settings.gemini_max_retries)
+            last_error = "unknown error"
 
             for idx, model_name in enumerate(models_to_try):
                 if idx > 0:
@@ -435,6 +436,7 @@ class GeminiLLMClient:
                             ),
                         )
                     except TimeoutError:
+                        last_error = f"timeout after {settings.gemini_timeout_sec}s on {model_name}"
                         if attempt + 1 < max_attempts:
                             backoff = min(2.0, 0.2 * (2**attempt))
                             await asyncio.sleep(backoff)
@@ -443,6 +445,7 @@ class GeminiLLMClient:
                         break
                     except Exception as exc:
                         err_str = str(exc).lower()
+                        last_error = f"{type(exc).__name__} on {model_name}: {str(exc)[:140]}"
                         is_retryable = any(
                             k in err_str
                             for k in ("429", "resource_exhausted", "503", "unavailable", "timeout", "connection")
@@ -461,7 +464,7 @@ class GeminiLLMClient:
                 await self.cache.set(cache_key, res.report)
                 return res
 
-            raise RuntimeError("Gemini quota exhausted across primary and fallback models")
+            raise RuntimeError(f"Gemini failed across primary and fallback models ({last_error})")
 
     async def follow_up_chat(
         self,

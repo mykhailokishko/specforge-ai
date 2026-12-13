@@ -57,6 +57,8 @@ class SpecAuditStateGraph:
         try:
             async for frame in self._run_stream_inner(project_slug, code_or_task):
                 yield frame
+        except RuntimeError as exc:
+            yield format_sse("error", {"detail": str(exc)})
         except Exception as exc:
             yield format_sse("error", {"detail": f"Audit pipeline failed: {type(exc).__name__}"})
 
