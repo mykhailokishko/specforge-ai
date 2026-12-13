@@ -17,8 +17,39 @@ import type {
 
 const DEMO_BUGGY_CODE = DEMO_PRESETS[0].code;
 
+const FALLBACK_PROJECTS: ProjectOut[] = [
+  {
+    id: "fallback-payment",
+    slug: "payment-idempotency-api",
+    name: "Payment Idempotency API",
+    description: "FinTech payment gateway spec",
+    chunk_count: 4,
+  },
+  {
+    id: "fallback-auth",
+    slug: "jwt-auth-middleware",
+    name: "JWT Auth Middleware",
+    description: "JWT exp/aud & IDOR ownership spec",
+    chunk_count: 2,
+  },
+  {
+    id: "fallback-tasks",
+    slug: "task-tracker-api",
+    name: "Task Tracker API",
+    description: "Task management RBAC & validation spec",
+    chunk_count: 3,
+  },
+  {
+    id: "fallback-webhook",
+    slug: "webhook-ingestion-service",
+    name: "Webhook Ingestion Service",
+    description: "HMAC, replay protection & SSRF spec",
+    chunk_count: 2,
+  },
+];
+
 export function App() {
-  const [projects, setProjects] = useState<ProjectOut[]>([]);
+  const [projects, setProjects] = useState<ProjectOut[]>(FALLBACK_PROJECTS);
   const [selectedSlug, setSelectedSlug] = useState("payment-idempotency-api");
   const [codeInput, setCodeInput] = useState(DEMO_BUGGY_CODE);
   const [customSpec, setCustomSpec] = useState("");
@@ -41,24 +72,44 @@ export function App() {
     setTimeout(() => setCopiedQuick(null), 1500);
   };
 
-  const refreshProjects = async () => {
+  const refreshProjects = async (): Promise<boolean> => {
     try {
       const items = await listProjects();
-      setProjects(items);
-      setApiConnected(true);
-      if (items.length > 0 && !items.some((p) => p.slug === selectedSlug)) {
-        setSelectedSlug(items[0].slug);
+      if (items.length > 0) {
+        setProjects(items);
+        if (!items.some((p) => p.slug === selectedSlug)) {
+          setSelectedSlug(items[0].slug);
+        }
       }
+      setApiConnected(true);
+      return items.length > 0;
     } catch (err) {
       setApiConnected(false);
       setErrorMsg(
         err instanceof Error ? err.message : "Could not connect to API server",
       );
+      return false;
     }
   };
 
   useEffect(() => {
-    void refreshProjects();
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+
+    const loadWithRetry = async () => {
+      const ok = await refreshProjects();
+      if (!ok && !cancelled && attempts < 4) {
+        attempts += 1;
+        timer = setTimeout(() => void loadWithRetry(), 4000);
+      }
+    };
+
+    void loadWithRetry();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, []);
 
   const handleLoadDemo = (preset?: DemoPreset) => {
