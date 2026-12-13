@@ -5,10 +5,22 @@ const API_BASE =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ??
   "http://localhost:8080";
 
+async function readErrorDetail(res: Response, fallback: string): Promise<string> {
+  try {
+    const text = await res.text();
+    if (!text) return `${fallback}: HTTP ${res.status}`;
+    const parsed = JSON.parse(text) as { detail?: unknown };
+    if (typeof parsed.detail === "string") return parsed.detail;
+    return `${fallback}: HTTP ${res.status} (${text.slice(0, 160)})`;
+  } catch {
+    return `${fallback}: HTTP ${res.status}`;
+  }
+}
+
 export async function listProjects(): Promise<ProjectOut[]> {
   const res = await fetch(`${API_BASE}/api/v1/projects`);
   if (!res.ok) {
-    throw new Error(`Failed to load projects: HTTP ${res.status}`);
+    throw new Error(await readErrorDetail(res, "Failed to load projects"));
   }
   return (await res.json()) as ProjectOut[];
 }
@@ -25,7 +37,7 @@ export async function upsertProject(payload: {
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    throw new Error(`Failed to index spec: HTTP ${res.status}`);
+    throw new Error(await readErrorDetail(res, "Failed to index spec"));
   }
   return (await res.json()) as ProjectOut;
 }
@@ -45,7 +57,7 @@ export async function streamAudit(
   });
 
   if (!res.ok || !res.body) {
-    throw new Error(`Audit stream failed: HTTP ${res.status}`);
+    throw new Error(await readErrorDetail(res, "Audit stream failed"));
   }
 
   const reader = res.body.getReader();
