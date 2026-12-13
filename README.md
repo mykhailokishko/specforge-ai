@@ -15,9 +15,10 @@ SpecForge AI audits **your code, git diffs, or feature plans** strictly against 
 
 ```mermaid
 flowchart LR
-    TUI["Go CLI / Bubble Tea TUI\n(specforge tui | audit --ci)"] -->|SSE + HTTP| GW
+    TUI["Go CLI / Bubble Tea TUI\n(specforge tui | audit | projects | chat)"] -->|SSE + HTTP| GW
     UI["React + TS Web UI (:5173)"] -->|SSE + HTTP| GW
-    Claude["Claude Code / Desktop"] -->|MCP stdio| MCP["FastMCP Server"]
+    Claude["Claude Code / IDE"] -->|MCP stdio| MCP["FastMCP Server\n(6 tools)"]
+    PR["GitHub Actions PR Bot\n(app.pr_bot)"] --> Graph
     GW["Go API Gateway (:8080)\nSecret Scrubber + Token Bucket + SSE Proxy"] --> API["FastAPI Backend (:8000)"]
     MCP --> Graph
     API --> Graph["Explicit State Graph\nRetrieve -> Audit -> [Cond] -> Patch/Finalize"]
@@ -58,6 +59,24 @@ cd frontend && npm test -- --run && npm run build
 cd go-services && go test ./...
 ```
 
+## GitHub PR Audit Bot
+
+Run locally on any diff or enable `.github/workflows/pr-audit.yml` in CI:
+
+```bash
+cd backend
+uv run python -m app.pr_bot \
+  --project payment-idempotency-api \
+  --base-ref main \
+  --include-path backend/app/ \
+  --exclude-path tests/ \
+  --exclude-path evals/ \
+  --exclude-path demo_data/ \
+  --fail-on-fail
+```
+
+- Audits only source changes (`--include-path` / `--exclude-path`) and posts or updates a single PR review comment (`<!-- specforge-pr-bot -->`) with compliance score, violations, collapsible patch diff, and generated `pytest` tests.
+
 ## Claude Code / IDE MCP Configuration
 
 Available MCP tools in `app.mcp_server`:
@@ -79,8 +98,8 @@ Available MCP tools in `app.mcp_server`:
 }
 ```
 
-## Roadmap (Next Feature Branches)
+## Core Integrations
 
-- **CLI**: Extended `specforge` CLI workflows (multi-file diff auditing, local spec validation).
-- **GitHub PR Bot**: Automated PR diff compliance reviews using Markdown/plain-text formatters.
-- **MCP Server**: Enhanced IDE/agent tools for real-time pre-commit spec verification.
+- **Go CLI & TUI (`go-services/cmd/specforge`)**: `tui`, `audit` (`--file`, `--staged`, `--diff-base`, `--json`, `--ci`), `projects`, `index`, `chat`, `doctor`.
+- **GitHub PR Bot (`backend/app/pr_bot.py`)**: Automated PR diff compliance reviews via `.github/workflows/pr-audit.yml` with path filtering and idempotent PR comments.
+- **MCP Server (`backend/app/mcp_server.py`)**: IDE/agent integration with 6 tools (`list_spec_projects`, `register_spec`, `search_spec_rules`, `audit_code_snippet`, `audit_local_file`, `ask_audit_followup`).
