@@ -79,6 +79,9 @@ export async function streamAudit(
     }
   }
 
+  if (!finalReport) {
+    throw new Error("Audit stream ended without a final report (server timeout or connection drop). Please retry.");
+  }
   return finalReport;
 }
 

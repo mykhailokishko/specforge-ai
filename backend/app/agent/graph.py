@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -94,12 +95,19 @@ class SpecAuditStateGraph:
                 {"section": c.section_title, "similarity_score": c.similarity_score, "rrf_score": c.rrf_score},
             )
 
-        # Node 2: AuditCodeDiff
+        # Node 2: AuditCodeDiff (with SSE keepalive every 2s so proxies never drop idle streams)
         t1 = time.perf_counter()
         yield format_sse("node_started", {"node": "AuditCodeDiff"})
-        llm_res = await tool_audit_and_generate(
-            self.llm, state.spec_context, state.scrubbed_code_or_task, state.redactions
+        audit_task = asyncio.create_task(
+            tool_audit_and_generate(
+                self.llm, state.spec_context, state.scrubbed_code_or_task, state.redactions
+            )
         )
+        while not audit_task.done():
+            done_set, _ = await asyncio.wait({audit_task}, timeout=2.0)
+            if not done_set:
+                yield ": keepalive\n\n"
+        llm_res = await audit_task
         state.visited_nodes.append("AuditCodeDiff")
         if llm_res.telemetry.rate_limit_wait_ms > 0:
             yield format_sse("rate_limit_wait", {"wait_ms": llm_res.telemetry.rate_limit_wait_ms})

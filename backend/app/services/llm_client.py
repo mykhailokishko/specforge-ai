@@ -275,8 +275,13 @@ class GeminiLLMClient:
 
     def _build_client(self):
         from google import genai
+        from google.genai import types
 
-        return genai.Client(api_key=settings.gemini_api_key)
+        timeout_ms = max(3000, int(settings.gemini_timeout_sec * 1000))
+        return genai.Client(
+            api_key=settings.gemini_api_key,
+            http_options=types.HttpOptions(timeout=timeout_ms),
+        )
 
     async def _call_gemini_structured(self, model_name: str, prompt: str) -> tuple[AuditReport, int]:
         from google.genai import types
