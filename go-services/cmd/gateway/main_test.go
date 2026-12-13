@@ -82,3 +82,18 @@ func TestGateway_EnforcesRateLimit(t *testing.T) {
 		t.Fatalf("expected 429 on burst overflow, got %d", r.StatusCode)
 	}
 }
+
+func TestGateway_RootHealthcheckReturns200(t *testing.T) {
+	target, _ := url.Parse("http://127.0.0.1:1") // Unreachable upstream must not block root healthcheck
+	gw := httptest.NewServer(newGatewayHandler(target, ratelimit.NewIPLimiter(10, 10)))
+	defer gw.Close()
+
+	resp, err := http.Get(gw.URL + "/")
+	if err != nil {
+		t.Fatalf("root healthcheck failed: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on /, got %d", resp.StatusCode)
+	}
+}

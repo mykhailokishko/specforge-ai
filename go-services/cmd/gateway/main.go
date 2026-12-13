@@ -19,15 +19,25 @@ import (
 func newGatewayHandler(target *url.URL, limiter *ratelimit.IPLimiter) http.Handler {
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.FlushInterval = -1 // Zero-buffering for SSE streaming
+	origDirector := proxy.Director
+	proxy.Director = func(req *http.Request) {
+		origDirector(req)
+		req.Host = target.Host
+	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/gateway/health", func(w http.ResponseWriter, r *http.Request) {
+	healthResp := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"status":"ok","service":"go-gateway"}`))
-	})
+	}
+	mux.HandleFunc("/gateway/health", healthResp)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			healthResp(w, r)
+			return
+		}
 		// CORS for local frontend dev
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
@@ -102,7 +112,10 @@ func main() {
 		log.Fatalf("invalid BACKEND_URL: %v", err)
 	}
 
-	port := os.Getenv("GATEWAY_PORT")
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = os.Getenv("GATEWAY_PORT")
+	}
 	if port == "" {
 		port = "8080"
 	}
