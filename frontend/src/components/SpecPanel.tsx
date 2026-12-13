@@ -37,6 +37,13 @@ export function SpecPanel({
     setTimeout(() => setSavedBanner(false), 2500);
   };
 
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    onCustomSpecChange(text);
+  };
+
   return (
     <div className="flex flex-col gap-4 rounded-xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -90,6 +97,21 @@ export function SpecPanel({
           + Add or Update Specification Rules
         </summary>
         <div className="mt-2.5 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-400">
+              Supports <code className="text-indigo-300">.md</code> (recommended for heading-based RAG) or{" "}
+              <code className="text-slate-300">.txt</code>
+            </span>
+            <label className="cursor-pointer rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-800">
+              Upload .md / .txt
+              <input
+                type="file"
+                accept=".md,.txt,text/markdown,text/plain"
+                onChange={(e) => void handleFileUpload(e)}
+                className="hidden"
+              />
+            </label>
+          </div>
           <textarea
             value={customSpec}
             onChange={(e) => onCustomSpecChange(e.target.value)}
@@ -124,7 +146,7 @@ export function SpecPanel({
         className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500 disabled:opacity-50"
       >
         <Play className="h-4 w-4" />
-        {isRunning ? "Auditing Code..." : "3. Run Audit"}
+        {isRunning ? "Auditing Code..." : "Run Audit"}
       </button>
     </div>
   );
