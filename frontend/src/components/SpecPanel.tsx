@@ -105,7 +105,7 @@ export function SpecPanel({
         </div>
       </div>
 
-      <div>
+      <div className="flex flex-1 flex-col">
         <div className="mb-1.5 flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
             2. Paste Code or Feature Request
@@ -119,7 +119,7 @@ export function SpecPanel({
           onChange={(e) => onCodeChange(e.target.value)}
           rows={11}
           placeholder="Paste your code snippet, git diff, or feature description here..."
-          className="w-full rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-200 focus:border-indigo-500 focus:outline-none"
+          className="min-h-[220px] w-full flex-1 rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-200 focus:border-indigo-500 focus:outline-none"
         />
       </div>
 
