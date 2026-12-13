@@ -65,6 +65,10 @@ def finalize_pass_report(report: AuditReport, telemetry: Telemetry, session_id: 
         report.status = "FAIL"
     elif report.violations and report.status == "PASS":
         report.status = "WARN"
+    elif report.status == "NEEDS_CLARIFICATION" or (not report.violations and report.clarifying_questions):
+        report.status = "NEEDS_CLARIFICATION"
+        if report.compliance_score >= 90:
+            report.compliance_score = 55
     elif not report.violations:
         report.status = "PASS"
 

@@ -36,11 +36,12 @@ class TraceSpan(BaseModel):
 
 class AuditReport(BaseModel):
     session_id: str = ""
-    status: Literal["PASS", "WARN", "FAIL"]
+    status: Literal["PASS", "WARN", "FAIL", "NEEDS_CLARIFICATION"]
     compliance_score: int = Field(ge=0, le=100)
     not_in_spec: bool = False
     summary: str
     violations: list[Violation] = Field(default_factory=list)
+    clarifying_questions: list[str] = Field(default_factory=list)
     generated_tests: list[str] = Field(default_factory=list)
     patch_diff: str = ""
     telemetry: Telemetry = Field(default_factory=Telemetry)

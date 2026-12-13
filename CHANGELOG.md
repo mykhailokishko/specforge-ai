@@ -19,6 +19,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Enhanced FastMCP Server (`backend/app/mcp_server.py`)**:
   - Seeded all 4 demo specifications (`payment-idempotency-api`, `jwt-auth-middleware`, `task-tracker-api`, `webhook-ingestion-service`).
   - Added `list_spec_projects`, `register_spec`, `audit_local_file` (with workspace path-traversal guard), and `ask_audit_followup` (with secret scrubbing and session history).
+- **1-Line CLI Flags, TUI UX & Web UI Quick-Start (`go-services/cmd/specforge`, `internal/tui`, `frontend/src`)**:
+  - Added `-c/--code`, `--stdin`, `--spec-file`, `--format text|json|md`, `-o/--output`, `-q/--quiet`, `--no-scrub`, `--fail-on`, `--min-score`, `-a/--ask`, and `--timeout` flags to `specforge audit`.
+  - Added `[d]` demo snippet cycling and `[?]`/`[h]` shortcuts/cheatsheet panel in Bubble Tea TUI.
+  - Added `DeveloperHelpModal`, inline **One-Line Integration** bar, **Підтримка** `mailto:` button, pinned mobile footer, and author/repo links in Web UI.
+- **Deterministic AI System Configuration (`backend/app/services/llm_client.py`)**:
+  - Added dedicated `AUDIT_SYSTEM_INSTRUCTION` and `CHAT_SYSTEM_INSTRUCTION` with evidence grounding, scoring rubric, `not_in_spec` guard, `temperature=0.0`, and empty-response validation.
+
+### Fixed
+- **Bubble Tea TUI Chat Input (`go-services/internal/tui/model.go`)**: Fixed `tea.KeySpace` handling and UTF-8 rune Backspace in follow-up chat mode.
+- **PR Bot Diff Path Filtering (`backend/app/pr_bot.py`, `.github/workflows/pr-audit.yml`)**: Added `filter_unified_diff()` (`--include-path`, `--exclude-path`) to skip tests/evals/demo fixtures.
+- **PostgreSQL Hybrid RAG Thresholds (`backend/app/repositories/spec_repo.py`, `core/config.py`)**: Tuned `similarity_threshold=0.55` and `fts_rank > 0.01` so CLI/TUI code audits match spec rules reliably.
 
 ### Fixed
 - **PR Bot Diff Path Filtering (`backend/app/pr_bot.py`, `.github/workflows/pr-audit.yml`)**:

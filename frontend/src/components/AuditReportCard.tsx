@@ -39,7 +39,9 @@ export function AuditReportCard({ report }: AuditReportCardProps) {
       ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
       : report.status === "WARN"
         ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
-        : "bg-rose-500/20 text-rose-300 border-rose-500/40";
+        : report.status === "NEEDS_CLARIFICATION"
+          ? "bg-sky-500/20 text-sky-300 border-sky-500/40"
+          : "bg-rose-500/20 text-rose-300 border-rose-500/40";
 
   return (
     <div className="flex flex-col gap-4 rounded-xl border border-slate-800 bg-slate-900/70 p-4">
@@ -114,6 +116,19 @@ export function AuditReportCard({ report }: AuditReportCardProps) {
       </div>
 
       <p className="text-sm text-slate-300">{report.summary}</p>
+
+      {report.clarifying_questions && report.clarifying_questions.length > 0 && (
+        <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3">
+          <div className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-sky-300">
+            Clarifying Questions (to complete your specification)
+          </div>
+          <ul className="list-disc space-y-1 pl-4 text-xs text-slate-200">
+            {report.clarifying_questions.map((q, idx) => (
+              <li key={idx}>{q}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {report.violations.length > 0 && (
         <div className="flex flex-col gap-2">

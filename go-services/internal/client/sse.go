@@ -45,9 +45,10 @@ type AuditReport struct {
 	Status          string      `json:"status"`
 	ComplianceScore int         `json:"compliance_score"`
 	NotInSpec       bool        `json:"not_in_spec"`
-	Summary         string      `json:"summary"`
-	Violations      []Violation `json:"violations"`
-	GeneratedTests  []string    `json:"generated_tests"`
+	Summary             string      `json:"summary"`
+	Violations          []Violation `json:"violations"`
+	ClarifyingQuestions []string    `json:"clarifying_questions"`
+	GeneratedTests      []string    `json:"generated_tests"`
 	PatchDiff       string      `json:"patch_diff"`
 	Telemetry       Telemetry   `json:"telemetry"`
 }

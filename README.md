@@ -34,16 +34,17 @@ docker compose up --build -d
 ```
 
 - **Web UI:** `http://localhost:5173` (routes through Go Gateway `:8080`)
-  - Includes **4 pre-seeded specifications** (`payment-idempotency-api`, `jwt-auth-middleware`, `task-tracker-api`, `webhook-ingestion-service`) and **5 Quick Demo Scenarios** (`FAIL`, `PASS`, `WARN` Out-of-Spec Guard).
-- **Go CLI & TUI:**
+  - Includes **4 pre-seeded specifications** (`payment-idempotency-api`, `jwt-auth-middleware`, `task-tracker-api`, `webhook-ingestion-service`), **5 Quick Demo Scenarios**, an inline **One-Line Integration** bar, **CLI / PR Bot / MCP** help modal, and a **Підтримка** (`mailto:`) button.
+- **Go CLI & TUI (1-Line Invocation & Flags):**
   ```bash
   make cli
-  ./bin/specforge doctor
-  ./bin/specforge projects
-  ./bin/specforge tui
-  ./bin/specforge audit --ci --project payment-idempotency-api --file evals/sample_buggy.py
-  ./bin/specforge audit --project payment-idempotency-api --diff-base main --json
-  ./bin/specforge chat <session-id> --message "How do I fix the BLOCKER?"
+  ./bin/specforge --help
+  ./bin/specforge tui                                                                   # [d] demo snippets, [c] chat, [?] help
+  ./bin/specforge audit -p payment-idempotency-api -c "def pay(amount: float): pass" --ci -a "How to fix?"
+  ./bin/specforge audit -p my-api --spec-file ./spec.md -f ./app.py --format md -o report.md -q
+  cat app.py | ./bin/specforge audit -p jwt-auth-middleware --stdin --json --min-score 80
+  ./bin/specforge audit -p payment-idempotency-api --diff-base main --fail-on blocker
+  ./bin/specforge projects --json && ./bin/specforge chat <session-id> -m "Show Decimal fix"
   ```
 
 ## Testing & Evals
