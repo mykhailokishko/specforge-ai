@@ -256,6 +256,26 @@ class PostgresSpecRepository:
                 )
             ).mappings().all()
 
+            if not rows and settings.gemini_api_key:
+                fallback_sql = text(
+                    """
+                    SELECT
+                        sc.id::text AS chunk_id,
+                        sc.section_title,
+                        sc.content,
+                        0.50 AS similarity_score,
+                        0.01 AS rrf_score
+                    FROM spec_chunks sc
+                    JOIN projects p ON sc.project_id = p.id
+                    WHERE p.slug = :slug
+                    ORDER BY sc.chunk_index ASC
+                    LIMIT :top_k
+                    """
+                )
+                rows = (
+                    await session.execute(fallback_sql, {"slug": project_slug, "top_k": top_k})
+                ).mappings().all()
+
         return [
             RetrievedChunk(
                 chunk_id=str(r["chunk_id"]),

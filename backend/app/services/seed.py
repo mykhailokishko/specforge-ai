@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
+from app.core.config import settings
 from app.repositories.spec_repo import PostgresSpecRepository
 
 DEMO_PAYMENT_SPEC = """# Payment Idempotency API Specification
@@ -37,19 +38,20 @@ Every resource fetch or mutation MUST verify `resource.owner_id == current_user.
 
 async def seed_demo_projects(repo: PostgresSpecRepository | None = None) -> None:
     target = repo or PostgresSpecRepository()
+    use_remote = bool(settings.gemini_api_key and settings.llm_provider == "gemini")
     await target.upsert_project(
         slug="payment-idempotency-api",
         name="Payment Idempotency API",
         description="FinTech payment gateway spec covering idempotency locks, Decimal precision, SQL safety, and SSRF.",
         spec_text=DEMO_PAYMENT_SPEC,
-        allow_remote_embed=False,  # Zero Gemini quota spent at startup
+        allow_remote_embed=use_remote,
     )
     await target.upsert_project(
         slug="jwt-auth-middleware",
         name="JWT Auth Middleware",
         description="Authentication & authorization spec covering JWT exp/aud checks and IDOR ownership rules.",
         spec_text=DEMO_AUTH_SPEC,
-        allow_remote_embed=False,
+        allow_remote_embed=use_remote,
     )
 
 

@@ -47,10 +47,10 @@ class AuditReport(BaseModel):
 
 
 class ProjectCreate(BaseModel):
-    slug: str = Field(min_length=2, max_length=120)
-    name: str = Field(min_length=2, max_length=200)
+    slug: str = Field(min_length=1, max_length=120)
+    name: str = Field(min_length=1, max_length=200)
     description: str = ""
-    spec_text: str = Field(min_length=10)
+    spec_text: str = Field(min_length=1)
 
 
 class ProjectOut(BaseModel):
@@ -63,7 +63,7 @@ class ProjectOut(BaseModel):
 
 class AuditRequest(BaseModel):
     project_slug: str = "payment-idempotency-api"
-    code_or_task: str = Field(min_length=3)
+    code_or_task: str = Field(min_length=1)
 
 
 class ChatRequest(BaseModel):
