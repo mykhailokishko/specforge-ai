@@ -48,6 +48,9 @@ class InMemorySessionRepository:
         if session_id in self.sessions:
             self.sessions[session_id].history.append((role, content))
 
+    async def save_final_report(self, session_id: str, report_json: dict) -> None:
+        _ = (session_id, report_json)
+
 
 class PostgresSessionRepository:
     async def create_session(self, project_slug: str, code_or_task: str, spec_context: str) -> str:
@@ -104,3 +107,11 @@ class PostgresSessionRepository:
         async with factory() as db:
             db.add(ChatMessage(session_id=uuid.UUID(session_id), role=role, content=content))
             await db.commit()
+
+    async def save_final_report(self, session_id: str, report_json: dict) -> None:
+        factory = get_session_factory()
+        async with factory() as db:
+            sess = await db.scalar(select(AuditSession).where(AuditSession.id == uuid.UUID(session_id)))
+            if sess is not None:
+                sess.final_report_json = report_json
+                await db.commit()

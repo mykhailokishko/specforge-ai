@@ -20,6 +20,10 @@ _CODE_STOPWORDS = frozenset(
         "def", "return", "str", "int", "float", "bool", "list", "dict", "tuple",
         "from", "import", "pass", "none", "true", "false", "if", "else", "raise",
         "class", "self", "async", "await", "len", "and", "or", "not", "in", "is",
+        "the", "for", "with", "this", "that", "have", "has", "are", "was", "were",
+        "can", "will", "should", "must", "may", "use", "using", "used", "get", "set",
+        "data", "value", "item", "items", "name", "text", "code", "file", "test",
+        "function", "method", "error", "result", "response", "request", "status",
     }
 )
 
@@ -60,8 +64,9 @@ def hybrid_rrf_score_in_memory(
     threshold: float | None = None,
 ) -> list[RetrievedChunk]:
     """Pure-Python Hybrid RRF (cosine + keyword overlap) matching the PostgreSQL SQL logic."""
-    min_sim = threshold if threshold is not None else 0.16
+    min_sim = threshold if threshold is not None else 0.28
     q_words = {w for w in _WORD_RE.findall(query.lower()) if w not in _CODE_STOPWORDS and len(w) >= 3}
+    min_kw_hits = 1.0
 
     vec_scored: list[tuple[int, float]] = []
     fts_scored: list[tuple[int, float]] = []
@@ -83,8 +88,8 @@ def hybrid_rrf_score_in_memory(
     for idx, (cid, title, content, _) in enumerate(chunks):
         sim = sim_map[idx]
         kw_hits = fts_map[idx]
-        # Keep chunk if cosine similarity meets threshold OR exact domain keyword rescue (>=1 domain term)
-        if sim < min_sim and kw_hits < 1.0:
+        # Keep chunk if cosine similarity meets threshold OR exact domain keyword rescue
+        if sim < min_sim and kw_hits < min_kw_hits:
             continue
         rrf = (1.0 / (60.0 + vec_ranked[idx])) + (1.0 / (60.0 + fts_ranked[idx]))
         results.append(
@@ -241,7 +246,7 @@ class PostgresSpecRepository:
                 (1.0 / (60.0 + vec.r_vec) + 1.0 / (60.0 + fts.r_fts)) AS rrf_score
             FROM vec
             JOIN fts ON vec.id = fts.id
-            WHERE vec.sim >= :min_sim OR fts.fts_rank > 0.01
+            WHERE vec.sim >= :min_sim OR fts.fts_rank > 0.05
             ORDER BY rrf_score DESC
             LIMIT :top_k
             """
@@ -255,26 +260,6 @@ class PostgresSpecRepository:
                     {"slug": project_slug, "qvec": q_vec_str, "qtext": or_query, "min_sim": min_sim, "top_k": top_k},
                 )
             ).mappings().all()
-
-            if not rows and settings.gemini_api_key:
-                fallback_sql = text(
-                    """
-                    SELECT
-                        sc.id::text AS chunk_id,
-                        sc.section_title,
-                        sc.content,
-                        0.50 AS similarity_score,
-                        0.01 AS rrf_score
-                    FROM spec_chunks sc
-                    JOIN projects p ON sc.project_id = p.id
-                    WHERE p.slug = :slug
-                    ORDER BY sc.chunk_index ASC
-                    LIMIT :top_k
-                    """
-                )
-                rows = (
-                    await session.execute(fallback_sql, {"slug": project_slug, "top_k": top_k})
-                ).mappings().all()
 
         return [
             RetrievedChunk(

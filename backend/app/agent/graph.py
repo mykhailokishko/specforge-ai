@@ -8,7 +8,12 @@ from collections.abc import AsyncIterator
 from typing import Any, Protocol
 
 from app.agent.state import AgentState
-from app.agent.tools import finalize_pass_report, tool_audit_and_generate, tool_search_spec_rules
+from app.agent.tools import (
+    finalize_pass_report,
+    tool_audit_and_generate,
+    tool_search_spec_rules,
+    tool_synthesize_patch_and_tests,
+)
 from app.domain.schemas import AuditReport, TraceSpan
 from app.repositories.spec_repo import RetrievedChunk
 from app.services.langfuse_hook import schedule_langfuse_export
@@ -124,23 +129,39 @@ class SpecAuditStateGraph:
 
         # Conditional Edge: violations > 0 -> GeneratePatchAndTests else FinalizePassReport
         if len(llm_res.report.violations) > 0:
+            t2 = time.perf_counter()
             yield format_sse("node_started", {"node": "GeneratePatchAndTests"})
+            llm_res.report = tool_synthesize_patch_and_tests(llm_res.report)
             state.visited_nodes.append("GeneratePatchAndTests")
             span3 = TraceSpan(
                 trace_id=str(uuid.uuid4()),
                 node="GeneratePatchAndTests",
                 tool="patch_and_test_synthesizer",
-                latency_ms=5,
-                detail=f"Generated {len(llm_res.report.generated_tests)} regression tests",
+                latency_ms=int((time.perf_counter() - t2) * 1000),
+                detail=f"Synthesized patch & {len(llm_res.report.generated_tests)} regression tests",
             )
             state.trace_spans.append(span3)
             yield format_sse("trace_span", span3.model_dump())
 
         # Final Node: FinalizePassReport
+        t3 = time.perf_counter()
         yield format_sse("node_started", {"node": "FinalizePassReport"})
         state.visited_nodes.append("FinalizePassReport")
         final_report = finalize_pass_report(llm_res.report, llm_res.telemetry, state.session_id)
         state.report = final_report
+
+        span4 = TraceSpan(
+            trace_id=str(uuid.uuid4()),
+            node="FinalizePassReport",
+            tool="report_validator",
+            latency_ms=int((time.perf_counter() - t3) * 1000),
+            detail=(
+                f"Finalized {final_report.status} "
+                f"(score={final_report.compliance_score}, not_in_spec={final_report.not_in_spec})"
+            ),
+        )
+        state.trace_spans.append(span4)
+        yield format_sse("trace_span", span4.model_dump())
 
         await self.session_repo.save_checkpoint(
             state.session_id,
@@ -148,6 +169,8 @@ class SpecAuditStateGraph:
             {"visited_nodes": state.visited_nodes, "status": final_report.status},
             [s.model_dump() for s in state.trace_spans],
         )
+        if hasattr(self.session_repo, "save_final_report"):
+            await self.session_repo.save_final_report(state.session_id, final_report.model_dump())
         schedule_langfuse_export(state.session_id, state.trace_spans)
         yield format_sse("final_report", final_report.model_dump())
 

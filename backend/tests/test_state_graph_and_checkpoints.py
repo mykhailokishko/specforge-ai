@@ -30,3 +30,20 @@ async def test_state_graph_branches_on_violations_and_saves_checkpoints():
     report_pass, visited_pass = await graph.run_once("payment-idempotency-api", clean)
     assert report_pass.status == "PASS"
     assert "GeneratePatchAndTests" not in visited_pass
+
+
+async def test_out_of_spec_meaningful_text_and_step4_trace_span():
+    spec_repo = InMemorySpecRepository()
+    sess_repo = InMemorySessionRepository()
+    await spec_repo.upsert_project("payment-idempotency-api", "Payment", "", DEMO_PAYMENT_SPEC)
+
+    graph = SpecAuditStateGraph(spec_repo=spec_repo, session_repo=sess_repo)
+    unrelated_text = "Photosynthesis converts sunlight into chemical energy in plant chloroplasts."
+    frames = [frame async for frame in graph.run_stream("payment-idempotency-api", unrelated_text)]
+
+    assert any('"node": "FinalizePassReport"' in f for f in frames if f.startswith("event: trace_span"))
+    report, visited = await graph.run_once("payment-idempotency-api", unrelated_text)
+    assert report.not_in_spec is True
+    assert report.status == "WARN"
+    assert report.violations == []
+    assert visited == ["RetrieveSpec", "AuditCodeDiff", "FinalizePassReport"]

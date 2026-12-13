@@ -6,6 +6,7 @@ from fastapi.responses import StreamingResponse
 from app.agent.graph import SpecAuditStateGraph
 from app.api.deps import get_llm_client, get_session_repo, get_spec_repo
 from app.domain.schemas import AuditReport, AuditRequest, ChatRequest, ChatResponse
+from app.services.scrubber import scrub_text
 
 router = APIRouter(prefix="/api/v1/audits", tags=["audits"])
 
@@ -47,17 +48,23 @@ async def follow_up_chat(
     try:
         ctx = await session_repo.get_session(session_id)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"DB session lookup failed: {exc}") from exc
+        raise HTTPException(status_code=500, detail="Session lookup failed") from exc
     if ctx is None:
         raise HTTPException(status_code=404, detail="Audit session not found")
+    scrubbed_msg = scrub_text(body.message).text
     try:
-        await session_repo.append_chat(session_id, "user", body.message)
+        await session_repo.append_chat(session_id, "user", scrubbed_msg)
     except Exception:
         pass
     try:
-        reply, model_used = await llm.follow_up_chat(ctx.spec_context, ctx.code_or_task, body.message)
-    except Exception as exc:
-        reply = f"Fallback reply (LLM unavailable: {exc}). Review the flagged violations above."
+        reply, model_used = await llm.follow_up_chat(
+            ctx.spec_context,
+            ctx.code_or_task,
+            scrubbed_msg,
+            history=ctx.history,
+        )
+    except Exception:
+        reply = "Fallback reply (LLM temporarily unavailable). Review the flagged violations above."
         model_used = "deterministic-mock"
     try:
         await session_repo.append_chat(session_id, "assistant", reply)
