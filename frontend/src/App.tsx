@@ -1,0 +1,180 @@
+import { Shield } from "lucide-react";
+import { useEffect, useState } from "react";
+import { listProjects, sendFollowUpChat, streamAudit, upsertProject } from "./api/client";
+import { AgentTracePanel } from "./components/AgentTracePanel";
+import { AuditReportCard } from "./components/AuditReportCard";
+import { FollowUpChat } from "./components/FollowUpChat";
+import { SpecPanel } from "./components/SpecPanel";
+import type {
+  AuditReport,
+  ChatTurn,
+  ProjectOut,
+  RetrievedChunkEvent,
+  TraceSpan,
+} from "./types/audit";
+
+const DEMO_BUGGY_CODE = `def process_payment(order_id: str, amount: float):
+    # Demo: float arithmetic, missing idempotency lock, and raw SQL f-string
+    row = db.execute(f"SELECT * FROM payments WHERE order_id = '{order_id}'").first()
+    return {"order_id": order_id, "charged": amount}`;
+
+export function App() {
+  const [projects, setProjects] = useState<ProjectOut[]>([]);
+  const [selectedSlug, setSelectedSlug] = useState("payment-idempotency-api");
+  const [codeInput, setCodeInput] = useState(DEMO_BUGGY_CODE);
+  const [customSpec, setCustomSpec] = useState("");
+  const [isRunning, setIsRunning] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const [visitedNodes, setVisitedNodes] = useState<string[]>([]);
+  const [spans, setSpans] = useState<TraceSpan[]>([]);
+  const [chunks, setChunks] = useState<RetrievedChunkEvent[]>([]);
+  const [rateLimitWaitMs, setRateLimitWaitMs] = useState(0);
+  const [report, setReport] = useState<AuditReport | null>(null);
+  const [chatTurns, setChatTurns] = useState<ChatTurn[]>([]);
+
+  const refreshProjects = async () => {
+    try {
+      const items = await listProjects();
+      setProjects(items);
+      if (items.length > 0 && !items.some((p) => p.slug === selectedSlug)) {
+        setSelectedSlug(items[0].slug);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to connect to Go Gateway");
+    }
+  };
+
+  useEffect(() => {
+    void refreshProjects();
+  }, []);
+
+  const handleLoadDemo = () => {
+    setSelectedSlug("payment-idempotency-api");
+    setCodeInput(DEMO_BUGGY_CODE);
+    setErrorMsg("");
+  };
+
+  const handleIndexSpec = async () => {
+    if (!customSpec.trim()) return;
+    setErrorMsg("");
+    try {
+      const created = await upsertProject({
+        slug: selectedSlug,
+        name: selectedSlug,
+        description: "Updated via SpecForge Web UI",
+        spec_text: customSpec,
+      });
+      await refreshProjects();
+      setSelectedSlug(created.slug);
+      setCustomSpec("");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to index spec");
+    }
+  };
+
+  const handleRunAudit = async () => {
+    setIsRunning(true);
+    setErrorMsg("");
+    setVisitedNodes([]);
+    setSpans([]);
+    setChunks([]);
+    setRateLimitWaitMs(0);
+    setReport(null);
+    setChatTurns([]);
+
+    try {
+      const finalRep = await streamAudit(selectedSlug, codeInput, (frame) => {
+        if (frame.event === "node_started" && typeof frame.data.node === "string") {
+          const nodeName = frame.data.node;
+          setVisitedNodes((prev) => (prev.includes(nodeName) ? prev : [...prev, nodeName]));
+        } else if (frame.event === "trace_span") {
+          setSpans((prev) => [...prev, frame.data as unknown as TraceSpan]);
+        } else if (frame.event === "chunk_retrieved") {
+          setChunks((prev) => [...prev, frame.data as unknown as RetrievedChunkEvent]);
+        } else if (frame.event === "rate_limit_wait" && typeof frame.data.wait_ms === "number") {
+          setRateLimitWaitMs(frame.data.wait_ms);
+        }
+      });
+      if (finalRep) {
+        setReport(finalRep);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Audit failed");
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
+  const handleSendChat = async (message: string) => {
+    if (!report?.session_id) return;
+    setChatTurns((prev) => [...prev, { role: "user", content: message }]);
+    const res = await sendFollowUpChat(report.session_id, message);
+    setChatTurns((prev) => [...prev, { role: "assistant", content: res.reply }]);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      <header className="border-b border-slate-800 bg-slate-900/80 px-6 py-3.5">
+        <div className="mx-auto flex max-w-7xl items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <Shield className="h-6 w-6 text-indigo-400" />
+            <div>
+              <h1 className="text-base font-bold tracking-tight">SpecForge AI</h1>
+              <p className="text-xs text-slate-400">
+                Go Edge Gateway → FastAPI State Graph → Hybrid RAG (pgvector) → Gemini
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full border border-slate-700 bg-slate-950 px-3 py-1 text-xs text-slate-300">
+            Empat AI Bootcamp 2027
+          </span>
+        </div>
+      </header>
+
+      <main className="mx-auto grid max-w-7xl grid-cols-1 gap-6 p-6 lg:grid-cols-2">
+        <SpecPanel
+          projects={projects}
+          selectedSlug={selectedSlug}
+          onSelectSlug={setSelectedSlug}
+          codeInput={codeInput}
+          onCodeChange={setCodeInput}
+          customSpec={customSpec}
+          onCustomSpecChange={setCustomSpec}
+          onIndexSpec={handleIndexSpec}
+          onLoadDemo={handleLoadDemo}
+          onRunAudit={handleRunAudit}
+          isRunning={isRunning}
+        />
+
+        <div className="flex flex-col gap-4">
+          {errorMsg && (
+            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
+              {errorMsg}
+            </div>
+          )}
+
+          <AgentTracePanel
+            visitedNodes={visitedNodes}
+            spans={spans}
+            chunks={chunks}
+            telemetry={report?.telemetry ?? null}
+            rateLimitWaitMs={rateLimitWaitMs}
+          />
+
+          {report && <AuditReportCard report={report} />}
+
+          {report?.session_id && (
+            <FollowUpChat
+              sessionId={report.session_id}
+              turns={chatTurns}
+              onSend={handleSendChat}
+            />
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default App;
