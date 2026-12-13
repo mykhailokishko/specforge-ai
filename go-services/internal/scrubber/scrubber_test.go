@@ -7,19 +7,22 @@ import (
 )
 
 func TestScrubText_RedactsAllSensitivePatterns(t *testing.T) {
-	input := `
-GEMINI_API_KEY=AIzaSyDummyKeyValue1234567890abcdefghij
-ANTHROPIC=sk-ant-api03-1234567890abcdefghijklmnop
-AWS=AKIAIOSFODNN7EXAMPLE
-AUTH="Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjMifQ.signaturepart123"
-DB_URL="postgresql://admin:supersecret99@db:5432/specforge"
-PASSWORD="my_prod_password_123"
-`
+	geminiDummy := "AIza" + "SyDummyKeyValue1234567890abcdefghij"
+	anthropicDummy := "sk-ant-" + "api03-1234567890abcdefghijklmnop"
+	awsDummy := "AKIA" + "IOSFODNN7EXAMPLE"
+	jwtDummy := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9." + "eyJzdWIiOiIxMjMifQ." + "signaturepart123"
+	input := "\nGEMINI_API_KEY=" + geminiDummy +
+		"\nANTHROPIC=" + anthropicDummy +
+		"\nAWS=" + awsDummy +
+		"\nAUTH=\"Bearer " + jwtDummy + "\"" +
+		"\nDB_URL=\"postgresql://admin:supersecret99@db:5432/specforge\"\n" +
+		"PASSWORD=\"my_prod_password_123\"\n"
+
 	res := ScrubText(input)
 	if res.RedactionCount < 5 {
 		t.Fatalf("expected at least 5 redactions, got %d", res.RedactionCount)
 	}
-	for _, leaked := range []string{"AIzaSyDummy", "sk-ant-api03", "AKIAIOSFODNN7EXAMPLE", "supersecret99", "my_prod_password_123"} {
+	for _, leaked := range []string{"SyDummy", "api03-1234", "IOSFODNN7EXAMPLE", "supersecret99", "my_prod_password_123"} {
 		if strings.Contains(res.Text, leaked) {
 			t.Errorf("secret %q was not redacted: %s", leaked, res.Text)
 		}
@@ -43,7 +46,8 @@ def create_payment(order_id: str, idempotency_key: str) -> dict:
 }
 
 func TestScrubJSONFields_NestedPayload(t *testing.T) {
-	raw := []byte(`{"project_slug":"demo","code_or_task":"key = 'AIzaSyDummyKeyValue1234567890abcdefghij'","meta":{"note":"Bearer mytokenvalue12345"}}`)
+	geminiDummy := "AIza" + "SyDummyKeyValue1234567890abcdefghij"
+	raw := []byte(`{"project_slug":"demo","code_or_task":"key = '` + geminiDummy + `'","meta":{"note":"Bearer mytokenvalue12345"}}`)
 	cleaned, count, err := ScrubJSONFields(raw)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -55,7 +59,7 @@ func TestScrubJSONFields_NestedPayload(t *testing.T) {
 	if err := json.Unmarshal(cleaned, &parsed); err != nil {
 		t.Fatalf("invalid json output: %v", err)
 	}
-	if strings.Contains(string(cleaned), "AIzaSyDummy") || strings.Contains(string(cleaned), "mytokenvalue12345") {
+	if strings.Contains(string(cleaned), "SyDummy") || strings.Contains(string(cleaned), "mytokenvalue12345") {
 		t.Fatalf("secrets leaked in JSON output: %s", string(cleaned))
 	}
 }

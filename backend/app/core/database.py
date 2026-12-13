@@ -13,7 +13,9 @@ _session_factory: async_sessionmaker[AsyncSession] | None = None
 def get_engine() -> AsyncEngine:
     global _engine
     if _engine is None:
-        _engine = create_async_engine(settings.database_url, echo=False, pool_pre_ping=True)
+        _engine = create_async_engine(
+            settings.database_url, echo=False, pool_pre_ping=True, pool_recycle=300
+        )
     return _engine
 
 
