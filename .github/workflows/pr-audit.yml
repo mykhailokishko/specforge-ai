@@ -38,5 +38,9 @@ jobs:
           uv run python -m app.pr_bot \
             --project payment-idempotency-api \
             --diff-file ../pr.diff \
+            --include-path backend/app/ \
+            --exclude-path tests/ \
+            --exclude-path evals/ \
+            --exclude-path demo_data/ \
             --post-github \
             --fail-on-fail

@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -21,6 +22,39 @@ from app.services.seed import (
 )
 
 PR_COMMENT_MARKER = "<!-- specforge-pr-bot -->"
+_DIFF_HEADER_RE = re.compile(r"^diff --git a/.+? b/(.+)$", re.MULTILINE)
+
+
+def filter_unified_diff(
+    diff_text: str,
+    include_paths: list[str] | None = None,
+    exclude_paths: list[str] | None = None,
+) -> str:
+    """Filter a unified git diff to only relevant source paths."""
+    if not diff_text.strip() or "diff --git " not in diff_text:
+        return diff_text
+
+    includes = [p.strip().lstrip("./") for p in (include_paths or []) if p.strip()]
+    excludes = [p.strip().lstrip("./") for p in (exclude_paths or []) if p.strip()]
+    if not includes and not excludes:
+        return diff_text
+
+    sections = re.split(r"(?=^diff --git )", diff_text, flags=re.MULTILINE)
+    kept: list[str] = []
+    for sec in sections:
+        if not sec.strip():
+            continue
+        m = _DIFF_HEADER_RE.match(sec)
+        if not m:
+            continue
+        file_path = m.group(1).strip()
+        if includes and not any(file_path.startswith(inc) or inc in file_path for inc in includes):
+            continue
+        if excludes and any(exc in file_path for exc in excludes):
+            continue
+        kept.append(sec)
+
+    return "".join(kept)
 
 
 def format_pr_markdown(report: AuditReport, project_slug: str) -> str:
@@ -168,6 +202,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, default=None, help="Optional path to write Markdown comment")
     parser.add_argument("--post-github", action="store_true", help="Post comment to GitHub PR via env vars")
     parser.add_argument("--fail-on-fail", action="store_true", help="Exit 1 if audit status is FAIL")
+    parser.add_argument(
+        "--include-path",
+        action="append",
+        default=[],
+        help="Path prefix/substring to include from unified git diff (repeatable)",
+    )
+    parser.add_argument(
+        "--exclude-path",
+        action="append",
+        default=[],
+        help="Path substring to exclude from unified git diff (repeatable)",
+    )
     args = parser.parse_args(argv)
 
     if args.diff_file is not None:
@@ -175,8 +221,14 @@ def main(argv: list[str] | None = None) -> int:
     else:
         diff_text = _read_git_diff(args.base_ref)
 
+    diff_text = filter_unified_diff(
+        diff_text,
+        include_paths=args.include_path,
+        exclude_paths=args.exclude_path,
+    )
+
     if not diff_text.strip():
-        print("SpecForge PR Bot: empty diff, skipping audit.")
+        print("SpecForge PR Bot: no matching source changes in diff, skipping audit.")
         return 0
 
     report = asyncio.run(

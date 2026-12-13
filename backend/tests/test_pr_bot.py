@@ -4,6 +4,7 @@ import httpx
 
 from app.pr_bot import (
     PR_COMMENT_MARKER,
+    filter_unified_diff,
     format_pr_markdown,
     main,
     post_github_pr_comment,
@@ -90,3 +91,41 @@ async def test_post_github_pr_comment_creates_and_updates():
     )
     assert res2 == "updated"
     assert ("PATCH", "/repos/mykhailokishko/specforge-ai/issues/comments/99") in calls
+
+
+def test_filter_unified_diff_includes_and_excludes(tmp_path: Path):
+    unified = (
+        "diff --git a/backend/tests/test_demo.py b/backend/tests/test_demo.py\n"
+        "--- a/backend/tests/test_demo.py\n"
+        "+++ b/backend/tests/test_demo.py\n"
+        "+def test_bad(): amount: float = 1.0\n"
+        "diff --git a/backend/app/api/routes/payments.py b/backend/app/api/routes/payments.py\n"
+        "--- a/backend/app/api/routes/payments.py\n"
+        "+++ b/backend/app/api/routes/payments.py\n"
+        "+def pay(amount: float): pass\n"
+    )
+    filtered = filter_unified_diff(
+        unified,
+        include_paths=["backend/app/"],
+        exclude_paths=["tests/", "evals/"],
+    )
+    assert "backend/app/api/routes/payments.py" in filtered
+    assert "backend/tests/test_demo.py" not in filtered
+
+    only_tests = tmp_path / "only_tests.diff"
+    only_tests.write_text(
+        "diff --git a/backend/tests/test_x.py b/backend/tests/test_x.py\n+amount: float\n",
+        encoding="utf-8",
+    )
+    code = main(
+        [
+            "--diff-file",
+            str(only_tests),
+            "--include-path",
+            "backend/app/",
+            "--exclude-path",
+            "tests/",
+            "--fail-on-fail",
+        ]
+    )
+    assert code == 0
