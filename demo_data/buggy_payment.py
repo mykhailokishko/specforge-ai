@@ -3,7 +3,7 @@ import httpx
 
 router = APIRouter(prefix="/api/v1/payments", tags=["payments"])
 
-WEBHOOK_SECRET = "AIzaSyDemoLeakedKey1234567890abcdefghijkl"
+API_KEY = "demo_secret_token_123456"
 
 
 @router.post("")
