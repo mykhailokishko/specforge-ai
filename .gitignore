@@ -34,3 +34,8 @@ go-services/coverage.out
 .DS_Store
 .vscode/
 .idea/
+
+
+# Graphify
+graphify-out/
+
