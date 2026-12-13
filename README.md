@@ -55,6 +55,17 @@ cd frontend && npm test -- --run && npm run build
 cd go-services && go test ./...
 ```
 
+## GitHub PR Audit Bot
+
+Run locally on any diff or enable `.github/workflows/pr-audit.yml` in CI:
+
+```bash
+cd backend
+uv run python -m app.pr_bot --project payment-idempotency-api --base-ref main --fail-on-fail
+```
+
+- Posts or updates a single PR review comment (`<!-- specforge-pr-bot -->`) with compliance score, violations, collapsible patch diff, and generated `pytest` tests.
+
 ## Claude Code MCP Configuration
 
 ```json
