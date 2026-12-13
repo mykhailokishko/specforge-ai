@@ -55,18 +55,15 @@ cd frontend && npm test -- --run && npm run build
 cd go-services && go test ./...
 ```
 
-## GitHub PR Audit Bot
+## Claude Code / IDE MCP Configuration
 
-Run locally on any diff or enable `.github/workflows/pr-audit.yml` in CI:
-
-```bash
-cd backend
-uv run python -m app.pr_bot --project payment-idempotency-api --base-ref main --fail-on-fail
-```
-
-- Posts or updates a single PR review comment (`<!-- specforge-pr-bot -->`) with compliance score, violations, collapsible patch diff, and generated `pytest` tests.
-
-## Claude Code MCP Configuration
+Available MCP tools in `app.mcp_server`:
+- `list_spec_projects` — list all indexed specifications
+- `register_spec` — index/update a custom Markdown specification
+- `search_spec_rules` — Hybrid RRF search over specification clauses
+- `audit_code_snippet` — audit a code snippet or `git diff`
+- `audit_local_file` — audit a workspace file (with path-traversal protection)
+- `ask_audit_followup` — follow-up Q&A on an audit session
 
 ```json
 {
