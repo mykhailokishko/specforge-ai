@@ -8,12 +8,19 @@ from app.core.config import settings
 
 EMBED_DIM = 384
 _TOKEN_RE = re.compile(r"[a-zA-Z0-9_]+")
+_STOPWORDS = frozenset(
+    {
+        "def", "return", "str", "int", "float", "bool", "list", "dict", "tuple",
+        "from", "import", "pass", "none", "true", "false", "if", "else", "raise",
+        "class", "self", "async", "await", "len", "and", "or", "not", "in", "is",
+    }
+)
 
 
 def deterministic_embed(text: str, dim: int = EMBED_DIM) -> list[float]:
     """Zero-dependency L2-normalized bag-of-ngrams hash embedding for offline/seed use."""
     vec = [0.0] * dim
-    tokens = _TOKEN_RE.findall(text.lower())
+    tokens = [t for t in _TOKEN_RE.findall(text.lower()) if t not in _STOPWORDS and len(t) >= 3]
     if not tokens:
         return vec
     for tok in tokens:

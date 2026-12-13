@@ -15,6 +15,13 @@ from app.services.chunker import chunk_markdown
 from app.services.embedder import deterministic_embed, embed_texts
 
 _WORD_RE = re.compile(r"[a-zA-Z0-9_]+")
+_CODE_STOPWORDS = frozenset(
+    {
+        "def", "return", "str", "int", "float", "bool", "list", "dict", "tuple",
+        "from", "import", "pass", "none", "true", "false", "if", "else", "raise",
+        "class", "self", "async", "await", "len", "and", "or", "not", "in", "is",
+    }
+)
 
 
 @dataclass
@@ -41,15 +48,17 @@ def hybrid_rrf_score_in_memory(
     threshold: float | None = None,
 ) -> list[RetrievedChunk]:
     """Pure-Python Hybrid RRF (cosine + keyword overlap) matching the PostgreSQL SQL logic."""
-    min_sim = threshold if threshold is not None else settings.similarity_threshold
-    q_words = set(_WORD_RE.findall(query.lower()))
+    min_sim = threshold if threshold is not None else 0.16
+    q_words = {w for w in _WORD_RE.findall(query.lower()) if w not in _CODE_STOPWORDS and len(w) >= 3}
 
     vec_scored: list[tuple[int, float]] = []
     fts_scored: list[tuple[int, float]] = []
     for idx, (_cid, title, content, emb) in enumerate(chunks):
         sim = _cosine_sim(query_vec, emb)
         vec_scored.append((idx, sim))
-        c_words = set(_WORD_RE.findall((title + " " + content).lower()))
+        c_words = {
+            w for w in _WORD_RE.findall((title + " " + content).lower()) if w not in _CODE_STOPWORDS and len(w) >= 3
+        }
         overlap = len(q_words & c_words)
         fts_scored.append((idx, float(overlap)))
 
@@ -62,8 +71,8 @@ def hybrid_rrf_score_in_memory(
     for idx, (cid, title, content, _) in enumerate(chunks):
         sim = sim_map[idx]
         kw_hits = fts_map[idx]
-        # Keep chunk if cosine similarity meets threshold OR exact keyword rescue (>=2 terms)
-        if sim < min_sim and kw_hits < 2.0:
+        # Keep chunk if cosine similarity meets threshold OR exact domain keyword rescue (>=1 domain term)
+        if sim < min_sim and kw_hits < 1.0:
             continue
         rrf = (1.0 / (60.0 + vec_ranked[idx])) + (1.0 / (60.0 + fts_ranked[idx]))
         results.append(
