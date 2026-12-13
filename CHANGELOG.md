@@ -5,6 +5,33 @@ All notable changes to **SpecForge AI** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-13
+
+### Added
+- **Multi-Domain Demo Specifications (`backend/app/services/seed.py`, `llm_client.py`)**:
+  - Added `task-tracker-api` (RBAC ownership, status transition validation, bounded SQL) and `webhook-ingestion-service` (HMAC-SHA256 verification, replay protection, SSRF allowlist, event deduplication) alongside `payment-idempotency-api` and `jwt-auth-middleware`.
+- **Interactive Demo Scenarios (`frontend/src/data/demoPresets.ts`, `SpecPanel.tsx`)**:
+  - Added 5 one-click demo scenario presets (`Buggy Payment + Secret`, `Compliant Payment`, `JWT & IDOR Flaw`, `Task Tracker API`, `Out-of-Spec Guard`) that auto-select the matching specification and sample code.
+
+### Fixed
+- **State Graph Steps 3 & 4 (`backend/app/agent/graph.py`, `tools.py`, `session_repo.py`)**:
+  - Replaced the no-op Step 3 (`GeneratePatchAndTests`) with real `tool_synthesize_patch_and_tests()` synthesis and timing.
+  - Step 4 (`FinalizePassReport`) now emits its own `trace_span`, enforces report invariants (`not_in_spec`, `BLOCKER -> FAIL`, `WARN`/`PASS` consistency), and persists `final_report_json` to `audit_sessions`.
+  - Updated `AgentTracePanel.tsx` to display Step 3 as `3. No Fixes Needed` when skipped on clean/out-of-spec audits.
+- **Hybrid RAG & Out-of-Spec Guard (`backend/app/repositories/spec_repo.py`)**:
+  - Removed the threshold-bypassing `fallback_sql` in `PostgresSpecRepository.hybrid_search` so unrelated inputs cleanly return `0` chunks and trigger `not_in_spec=True` instead of false-positive violations.
+  - Added `snake_case` sub-token splitting (`_extract_domain_words`) and tuned FTS/similarity thresholds (`100%` Recall and `100%` Precision across all 14 eval cases).
+- **SSE Resilience & Layout (`graph.py`, `client.ts`, `config.py`, `SpecPanel.tsx`)**:
+  - Added SSE `: keepalive` heartbeats, structured `event: error` propagation, and increased `gemini_timeout_sec` to `25.0s` with detailed error context.
+  - Stretched the `SpecPanel` code editor vertically to match the right column height and anchored bottom controls.
+- **Follow-Up Chat History (`audits.py`, `llm_client.py`)**:
+  - Passed persisted conversation history (`ctx.history`) into `follow_up_chat`.
+
+### Security
+- **Prompt Injection Hardening (`llm_client.py`)**: Wrapped untrusted code, submissions, and follow-up questions in `<untrusted_*>` delimiters with explicit instruction-isolation rules.
+- **Secret Scrubber Expansion (`scrubber.py`, `audits.py`)**: Added backend scrubbing on follow-up chat messages and expanded regex coverage for GitHub tokens, Slack tokens, PEM private keys, and JSON/YAML `:` secrets.
+- **Input Bounds, Cache & Error Hygiene (`schemas.py`, `llm_client.py`, `audits.py`, `main.go`)**: Added `max_length` limits on request schemas, bounded `AuditResponseCache` with LRU eviction (`max_size=512`), removed raw internal exception details from API responses, and made Go Gateway CORS configurable via `GATEWAY_CORS_ORIGIN`.
+
 ## [0.1.0] - 2026-12-13
 
 ### Added
