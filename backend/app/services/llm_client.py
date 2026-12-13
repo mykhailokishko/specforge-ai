@@ -186,6 +186,39 @@ class MockDeterministicLLMClient:
                 )
             )
 
+        if "hmac" in lower_spec and "hmac" not in lower_code and "compare_digest" not in lower_code:
+            violations.append(
+                Violation(
+                    severity="BLOCKER",
+                    rule_violated="Webhook HMAC Signature Verification",
+                    explanation="Incoming webhook does not verify HMAC signature with hmac.compare_digest.",
+                    suggested_fix="Compute expected HMAC-SHA256 and verify via hmac.compare_digest(sig, expected).",
+                    line_hint="webhook",
+                )
+            )
+
+        if "replay" in lower_spec and "timestamp" not in lower_code:
+            violations.append(
+                Violation(
+                    severity="WARNING",
+                    rule_violated="Replay Attack Window",
+                    explanation="Webhook handler does not validate request timestamp freshness.",
+                    suggested_fix="Reject requests whose timestamp is older than 300 seconds.",
+                    line_hint="timestamp",
+                )
+            )
+
+        if "status" in lower_spec and "todo" in lower_spec and "status" in lower_code and "in_progress" not in lower_code:
+            violations.append(
+                Violation(
+                    severity="WARNING",
+                    rule_violated="Task Status Enum Validation",
+                    explanation="Task status is accepted without validating against allowed states (todo, in_progress, done).",
+                    suggested_fix="Validate status with Literal['todo', 'in_progress', 'done'].",
+                    line_hint="status",
+                )
+            )
+
         if redactions > 0:
             violations.append(
                 Violation(

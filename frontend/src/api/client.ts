@@ -73,6 +73,11 @@ export async function streamAudit(
     buffer = remainder;
     for (const frame of frames) {
       onFrame(frame);
+      if (frame.event === "error") {
+        const detail =
+          typeof frame.data.detail === "string" ? frame.data.detail : "Audit failed on server";
+        throw new Error(detail);
+      }
       if (frame.event === "final_report") {
         finalReport = frame.data as unknown as AuditReport;
       }
