@@ -38,8 +38,12 @@ func newGatewayHandler(target *url.URL, limiter *ratelimit.IPLimiter) http.Handl
 			healthResp(w, r)
 			return
 		}
-		// CORS for local frontend dev
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		// CORS for frontend (configurable via GATEWAY_CORS_ORIGIN)
+		corsOrigin := os.Getenv("GATEWAY_CORS_ORIGIN")
+		if corsOrigin == "" {
+			corsOrigin = "*"
+		}
+		w.Header().Set("Access-Control-Allow-Origin", corsOrigin)
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		if r.Method == http.MethodOptions {

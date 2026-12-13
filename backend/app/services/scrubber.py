@@ -7,6 +7,13 @@ _RULES: list[tuple[str, re.Pattern[str], str]] = [
     ("aws_access_key", re.compile(r"AKIA[0-9A-Z]{16}"), "[REDACTED_AWS_KEY]"),
     ("gemini_api_key", re.compile(r"AIza[0-9A-Za-z\-_]{30,}"), "[REDACTED_GEMINI_KEY]"),
     ("api_key", re.compile(r"sk-(?:ant-|proj-)?[A-Za-z0-9\-_]{20,}"), "[REDACTED_API_KEY]"),
+    ("github_token", re.compile(r"(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})"), "[REDACTED_GITHUB_TOKEN]"),
+    ("slack_token", re.compile(r"xox[baprs]-[A-Za-z0-9\-]{10,}"), "[REDACTED_SLACK_TOKEN]"),
+    (
+        "private_key_pem",
+        re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),
+        "[REDACTED_PRIVATE_KEY]",
+    ),
     ("bearer_token", re.compile(r"(?i)Bearer\s+[A-Za-z0-9\-._~+/]+=*"), "Bearer [REDACTED_TOKEN]"),
     ("jwt_token", re.compile(r"eyJ[A-Za-z0-9\-_]+\.eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+"), "[REDACTED_JWT]"),
     (
@@ -17,8 +24,8 @@ _RULES: list[tuple[str, re.Pattern[str], str]] = [
     (
         "env_secret",
         re.compile(
-            r"(?i)\b(API_KEY|SECRET_KEY|PASSWORD|PRIVATE_KEY|ACCESS_TOKEN|DB_PASS)"
-            r"\s*=\s*[\"']?[^\[\s\"'\n][^\s\"'\n]{5,}[\"']?"
+            r"(?i)\b(API_KEY|SECRET_KEY|PASSWORD|PRIVATE_KEY|ACCESS_TOKEN|AUTH_TOKEN|DB_PASS|SECRET)"
+            r"\s*[:=]\s*[\"']?[^\[\s\"'\n][^\s\"'\n]{5,}[\"']?"
         ),
         r"\1=[REDACTED_SECRET]",
     ),

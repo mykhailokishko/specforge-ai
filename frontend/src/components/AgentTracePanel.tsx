@@ -69,16 +69,22 @@ export function AgentTracePanel({
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {PIPELINE_STEPS.map((step) => {
           const active = visitedNodes.includes(step.id);
+          const skipped =
+            step.id === "GeneratePatchAndTests" &&
+            !active &&
+            visitedNodes.includes("FinalizePassReport");
           return (
             <div
               key={step.id}
               className={`rounded-lg border px-2.5 py-2 text-center text-xs font-medium transition ${
                 active
                   ? "border-indigo-500/60 bg-indigo-500/15 text-indigo-200"
-                  : "border-slate-800 bg-slate-950/60 text-slate-500"
+                  : skipped
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                    : "border-slate-800 bg-slate-950/60 text-slate-500"
               }`}
             >
-              {step.label}
+              {skipped ? "3. No Fixes Needed" : step.label}
             </div>
           );
         })}
