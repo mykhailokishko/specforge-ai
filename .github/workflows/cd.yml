@@ -25,3 +25,20 @@ jobs:
           path: dist/
       - name: Validate Docker Compose config
         run: docker compose config -q
+
+  trigger-deploy:
+    needs: build-release-artifacts
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render Backend Deploy Hook
+        env:
+          DEPLOY_HOOK: ${{ secrets.RENDER_BACKEND_DEPLOY_HOOK }}
+        if: env.DEPLOY_HOOK != ''
+        run: curl -fsS -X POST "$DEPLOY_HOOK"
+
+      - name: Trigger Render Gateway Deploy Hook
+        env:
+          DEPLOY_HOOK: ${{ secrets.RENDER_GATEWAY_DEPLOY_HOOK }}
+        if: env.DEPLOY_HOOK != ''
+        run: curl -fsS -X POST "$DEPLOY_HOOK"
