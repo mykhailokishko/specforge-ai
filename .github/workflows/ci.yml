@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**", "fix/**", "ci/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  go-services:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: go-services
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - run: go vet ./...
+      - run: go test -race -v ./...
+      - run: go build -o ../bin/specforge ./cmd/specforge
+      - run: go build -o ../bin/gateway ./cmd/gateway
+
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen || uv sync
+      - run: uv run ruff check .
+      - run: uv run pytest -v
+      - run: uv run python ../evals/run_evals.py
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci || npm install
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run build
