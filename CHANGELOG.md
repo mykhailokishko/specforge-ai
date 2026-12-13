@@ -5,6 +5,13 @@ All notable changes to **SpecForge AI** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Enhanced FastMCP Server (`backend/app/mcp_server.py`)**:
+  - Seeded all 4 demo specifications (`payment-idempotency-api`, `jwt-auth-middleware`, `task-tracker-api`, `webhook-ingestion-service`).
+  - Added `list_spec_projects`, `register_spec`, `audit_local_file` (with workspace path-traversal guard), and `ask_audit_followup` (with secret scrubbing and session history).
+
 ## [0.2.0] - 2026-12-13
 
 ### Added

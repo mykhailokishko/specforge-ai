@@ -55,7 +55,15 @@ cd frontend && npm test -- --run && npm run build
 cd go-services && go test ./...
 ```
 
-## Claude Code MCP Configuration
+## Claude Code / IDE MCP Configuration
+
+Available MCP tools in `app.mcp_server`:
+- `list_spec_projects` — list all indexed specifications
+- `register_spec` — index/update a custom Markdown specification
+- `search_spec_rules` — Hybrid RRF search over specification clauses
+- `audit_code_snippet` — audit a code snippet or `git diff`
+- `audit_local_file` — audit a workspace file (with path-traversal protection)
+- `ask_audit_followup` — follow-up Q&A on an audit session
 
 ```json
 {
