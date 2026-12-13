@@ -1,5 +1,6 @@
 import { CheckCircle2, Play, Sparkles, Upload } from "lucide-react";
 import { useState } from "react";
+import { DEMO_PRESETS, type DemoPreset } from "../data/demoPresets";
 import type { ProjectOut } from "../types/audit";
 
 interface SpecPanelProps {
@@ -11,7 +12,7 @@ interface SpecPanelProps {
   customSpec: string;
   onCustomSpecChange: (val: string) => void;
   onIndexSpec: () => Promise<void>;
-  onLoadDemo: () => void;
+  onLoadDemo: (preset?: DemoPreset) => void;
   onRunAudit: () => Promise<void>;
   isRunning: boolean;
 }
@@ -66,12 +67,42 @@ export function SpecPanel({
 
         <button
           type="button"
-          onClick={onLoadDemo}
+          onClick={() => onLoadDemo()}
           className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-2 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/20"
         >
           <Sparkles className="h-3.5 w-3.5" />
-          Load Demo Example
+          Reset Demo
         </button>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[11px] font-medium text-slate-400">
+          Quick Demo Scenarios (auto-selects matching spec &amp; code):
+        </span>
+        <div className="flex flex-wrap gap-1.5">
+          {DEMO_PRESETS.map((preset) => {
+            const badgeColor =
+              preset.badge === "PASS"
+                ? "text-emerald-300 border-emerald-500/30 bg-emerald-500/10"
+                : preset.badge === "WARN"
+                  ? "text-amber-300 border-amber-500/30 bg-amber-500/10"
+                  : "text-rose-300 border-rose-500/30 bg-rose-500/10";
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                title={preset.description}
+                onClick={() => onLoadDemo(preset)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:border-indigo-500/60 hover:bg-slate-900"
+              >
+                <span className={`rounded border px-1 py-0.2 text-[9px] font-bold ${badgeColor}`}>
+                  {preset.badge}
+                </span>
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div>

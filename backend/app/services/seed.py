@@ -35,6 +35,30 @@ Never set `verify_exp=False`.
 Every resource fetch or mutation MUST verify `resource.owner_id == current_user.id`.
 """
 
+DEMO_TASK_TRACKER_SPEC = """# Task Tracker API Specification
+
+## 1. Workspace & Ownership Authorization (RBAC / IDOR)
+Every task read, update, or delete endpoint MUST verify `task.owner_id == current_user.id` or workspace membership.
+
+## 2. Status Transitions & Input Validation
+Task `status` MUST be validated against allowed enum values (`todo`, `in_progress`, `done`).
+Task `title` MUST be non-empty and bounded (<= 200 chars).
+
+## 3. Bounded Queries & SQL Safety
+All task list queries MUST use parameterized SQL and enforce a `LIMIT` clause (max 100 rows).
+"""
+
+DEMO_WEBHOOK_SPEC = """# Webhook Ingestion Service Specification
+
+## 1. Cryptographic Signature & Replay Protection
+Every incoming webhook handler MUST verify the `hmac` signature header using constant-time comparison (`hmac.compare_digest`).
+Requests MUST validate the `timestamp` header to reject replay attacks older than 5 minutes.
+
+## 2. Outbound Callback SSRF & Deduplication
+Outbound webhook relays MUST validate target URLs against an `allowlist` and block private/loopback IPs.
+Processed event IDs MUST be deduplicated via `idempotency_key` before side effects.
+"""
+
 
 async def seed_demo_projects(repo: PostgresSpecRepository | None = None) -> None:
     target = repo or PostgresSpecRepository()
@@ -51,6 +75,20 @@ async def seed_demo_projects(repo: PostgresSpecRepository | None = None) -> None
         name="JWT Auth Middleware",
         description="Authentication & authorization spec covering JWT exp/aud checks and IDOR ownership rules.",
         spec_text=DEMO_AUTH_SPEC,
+        allow_remote_embed=use_remote,
+    )
+    await target.upsert_project(
+        slug="task-tracker-api",
+        name="Task Tracker API",
+        description="Task management spec covering RBAC ownership, status transition validation, and bounded SQL.",
+        spec_text=DEMO_TASK_TRACKER_SPEC,
+        allow_remote_embed=use_remote,
+    )
+    await target.upsert_project(
+        slug="webhook-ingestion-service",
+        name="Webhook Ingestion Service",
+        description="Event ingestion spec covering HMAC signatures, replay protection, SSRF allowlists, and deduplication.",
+        spec_text=DEMO_WEBHOOK_SPEC,
         allow_remote_embed=use_remote,
     )
 

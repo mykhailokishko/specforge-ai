@@ -5,6 +5,7 @@ import { AgentTracePanel } from "./components/AgentTracePanel";
 import { AuditReportCard } from "./components/AuditReportCard";
 import { FollowUpChat } from "./components/FollowUpChat";
 import { SpecPanel } from "./components/SpecPanel";
+import { DEMO_PRESETS, type DemoPreset } from "./data/demoPresets";
 import type {
   AuditReport,
   ChatTurn,
@@ -13,45 +14,7 @@ import type {
   TraceSpan,
 } from "./types/audit";
 
-const DEMO_BUGGY_CODE = `from fastapi import APIRouter, Depends, HTTPException
-import httpx
-
-router = APIRouter(prefix="/api/v1/payments", tags=["payments"])
-
-API_KEY = "demo_secret_token_123456"
-
-
-@router.post("")
-async def create_payment(
-    order_id: str,
-    amount: float,
-    webhook_url: str | None = None,
-    db=Depends(get_db),
-):
-    # 1. Missing idempotency_key check and SELECT FOR UPDATE lock (double-charge race)
-    # 2. Using float for monetary amounts and missing amount > 0 validation
-    existing = db.execute(
-        f"SELECT * FROM payments WHERE order_id = '{order_id}'"
-    ).fetchall()
-    if existing:
-        return {"status": "duplicate", "count": len(existing)}
-
-    fee = round(amount * 0.029, 2)
-    tx = db.execute(
-        f"INSERT INTO payments (order_id, amount) VALUES ('{order_id}', {amount + fee})"
-    )
-
-    if webhook_url:
-        # 3. Unvalidated outbound request (SSRF risk)
-        httpx.get(webhook_url, timeout=5.0)
-
-    return {"status": "charged", "total": amount + fee, "tx": tx}
-
-
-@router.get("")
-async def list_payments(db=Depends(get_db)):
-    # 4. Unbounded SELECT without LIMIT
-    return db.execute("SELECT * FROM payments").fetchall()`;
+const DEMO_BUGGY_CODE = DEMO_PRESETS[0].code;
 
 export function App() {
   const [projects, setProjects] = useState<ProjectOut[]>([]);
@@ -89,9 +52,10 @@ export function App() {
     void refreshProjects();
   }, []);
 
-  const handleLoadDemo = () => {
-    setSelectedSlug("payment-idempotency-api");
-    setCodeInput(DEMO_BUGGY_CODE);
+  const handleLoadDemo = (preset?: DemoPreset) => {
+    const target = preset ?? DEMO_PRESETS[0];
+    setSelectedSlug(target.projectSlug);
+    setCodeInput(target.code);
     setErrorMsg("");
   };
 
