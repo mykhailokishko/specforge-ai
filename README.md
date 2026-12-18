@@ -2,6 +2,8 @@
 
 **Spec-Driven Development (SDD) Compliance Auditor & Copilot** built with **Go** (Edge Security Gateway + Bubble Tea TUI/CLI), **Python FastAPI** (Explicit State Graph + Hybrid RAG + Gemini API), **PostgreSQL (`pgvector`)**, and **React + TypeScript**.
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/mykhailokishko/specforge-ai)](https://m8ven.ai/mcp/mykhailokishko/specforge-ai?s=readme)
+
 ## What It Does
 
 SpecForge AI audits **your code, git diffs, or feature plans** strictly against **selected Markdown specifications** (rather than acting as an unconstrained code generator):
