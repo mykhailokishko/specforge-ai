@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from urllib.parse import quote
 
+import httpx
 from mcp.server.mcpserver import MCPServer
 
 from app.agent.graph import SpecAuditStateGraph
@@ -22,6 +25,11 @@ _inmem_spec_repo = InMemorySpecRepository()
 _inmem_sess_repo = InMemorySessionRepository()
 _llm_client = GeminiLLMClient()
 _seeded = False
+_http_transport: httpx.AsyncBaseTransport | None = None
+
+
+def _backend_url() -> str:
+    return os.getenv("SPECFORGE_API_URL", "").strip().rstrip("/")
 
 
 async def _ensure_seeded() -> None:
@@ -57,6 +65,11 @@ async def _ensure_seeded() -> None:
 @mcp.tool()
 async def list_spec_projects() -> list[dict[str, object]]:
     """List all indexed specification projects available for auditing."""
+    if url := _backend_url():
+        async with httpx.AsyncClient(base_url=url, timeout=30.0, transport=_http_transport) as client:
+            resp = await client.get("/api/v1/projects")
+            resp.raise_for_status()
+            return list(resp.json())
     await _ensure_seeded()
     projects = await _inmem_spec_repo.list_projects()
     return [p.model_dump() for p in projects]
@@ -70,13 +83,26 @@ async def register_spec(
     description: str = "",
 ) -> dict[str, object]:
     """Index or update a Markdown specification for compliance auditing."""
-    await _ensure_seeded()
     if not slug.strip() or len(slug) > 120:
         raise ValueError("slug must be 1..120 characters")
     if not name.strip() or len(name) > 200:
         raise ValueError("name must be 1..200 characters")
     if not spec_markdown.strip() or len(spec_markdown) > 200_000:
         raise ValueError("spec_markdown must be 1..200000 characters")
+    if url := _backend_url():
+        async with httpx.AsyncClient(base_url=url, timeout=30.0, transport=_http_transport) as client:
+            resp = await client.post(
+                "/api/v1/projects",
+                json={
+                    "slug": slug.strip(),
+                    "name": name.strip(),
+                    "description": description[:1000],
+                    "spec_text": spec_markdown,
+                },
+            )
+            resp.raise_for_status()
+            return dict(resp.json())
+    await _ensure_seeded()
     proj = await _inmem_spec_repo.upsert_project(
         slug=slug.strip(),
         name=name.strip(),
@@ -106,9 +132,18 @@ async def search_spec_rules(project_slug: str, query: str, top_k: int = 5) -> li
 @mcp.tool()
 async def audit_code_snippet(project_slug: str, code_diff: str) -> dict[str, object]:
     """Audit a code snippet or diff against a project's technical specification."""
-    await _ensure_seeded()
     if not code_diff.strip() or len(code_diff) > 100_000:
         raise ValueError("code_diff must be 1..100000 characters")
+    if url := _backend_url():
+        scrubbed_code = scrub_text(code_diff).text
+        async with httpx.AsyncClient(base_url=url, timeout=60.0, transport=_http_transport) as client:
+            resp = await client.post(
+                "/api/v1/audits",
+                json={"project_slug": project_slug, "code_or_task": scrubbed_code},
+            )
+            resp.raise_for_status()
+            return dict(resp.json())
+    await _ensure_seeded()
     graph = SpecAuditStateGraph(
         spec_repo=_inmem_spec_repo,
         session_repo=_inmem_sess_repo,
@@ -142,14 +177,22 @@ async def audit_local_file(project_slug: str, file_path: str) -> dict[str, objec
 @mcp.tool()
 async def ask_audit_followup(session_id: str, question: str) -> dict[str, str]:
     """Ask a follow-up question about a previous MCP audit session."""
-    await _ensure_seeded()
     if not question.strip() or len(question) > 10_000:
         raise ValueError("question must be 1..10000 characters")
+    scrubbed_q = scrub_text(question).text
+    if url := _backend_url():
+        async with httpx.AsyncClient(base_url=url, timeout=60.0, transport=_http_transport) as client:
+            resp = await client.post(
+                f"/api/v1/audits/{quote(session_id, safe='')}/chat",
+                json={"message": scrubbed_q},
+            )
+            resp.raise_for_status()
+            return dict(resp.json())
+    await _ensure_seeded()
     ctx = await _inmem_sess_repo.get_session(session_id)
     if ctx is None:
         raise ValueError(f"Audit session not found: {session_id}")
 
-    scrubbed_q = scrub_text(question).text
     await _inmem_sess_repo.append_chat(session_id, "user", scrubbed_q)
     reply, model_used = await _llm_client.follow_up_chat(
         ctx.spec_context,
