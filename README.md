@@ -26,24 +26,48 @@ flowchart LR
     Graph --> DB[("PostgreSQL 16\npgvector HNSW + tsvector GIN")]
 ```
 
-## Quick Start
+## Real-World Usage
+
+Use SpecForge AI as a **strict spec-checker** instead of an open-ended chatbot:
+
+- **Before coding (planning):** Submit a rough feature description → get `NEEDS_CLARIFICATION` with targeted questions on missing auth, limits, and edge cases.
+- **While coding (CLI / TUI / MCP):** Audit files or snippets locally with automatic pre-flight secret scrubbing.
+- **In Pull Requests (GitHub Actions / PR Bot):** Audit only changed source lines in a PR, post one updatable Markdown comment, and optionally fail CI on blockers or unclear specs (`--fail-on clarification` / `--fail-on-clarification`).
+- **Hallucination guard:** Unrelated code or prose returns `WARN` (`Out of Spec`) instead of fabricated violations.
+
+## Quick Start & Easy Commands
 
 ```bash
 cp .env.example .env
-docker compose up --build -d
+make up        # Start Postgres + Backend + Go Gateway + Web UI (http://localhost:5173)
+make           # Print all easy commands
 ```
+
+| Command | Format / Mode | What to Expect |
+| :--- | :--- | :--- |
+| `make up` / `make down` / `make logs` | Docker stack | Start, stop (+ wipe volumes), or tail logs |
+| `make doctor` / `make projects` | CLI health & list | Verify Gateway/Backend/DB and list indexed specs |
+| `make tui` | Bubble Tea TUI | Interactive terminal UI (`[d]` demo, `[c]` chat, `[?]` help, `[q]` quit) |
+| `make mcp` | MCP stdio | Run FastMCP server for Claude Code / IDE integration |
+| `make demo-buggy` | Plain text | Audit `buggy_payment.py` → **`FAIL`** with violations & fixes |
+| `make demo-clean` | Plain text | Audit `clean_payment.py` → **`PASS`** (`100/100`) |
+| `make demo-clarify` | Plain text | Audit vague idea → **`NEEDS_CLARIFICATION`** + questions |
+| `make demo-md` | Markdown file | Audit `buggy_auth.py` → saves report to `./report.md` |
+| `make demo-json` | JSON | Audit `buggy_payment.py` → structured JSON for scripts/CI |
+| `make pr-check` | PR Markdown | Diff branch vs `BASE_REF` (default `main`) and print PR comment |
+| `make pr-check-strict` | PR CI gate | Same as `pr-check`, exits `1` on `NEEDS_CLARIFICATION`, `WARN`, `FAIL`, or `BLOCKER` |
+| `make test` / `make lint` / `make eval` | Quality checks | Run tests, linters (`go vet`, `ruff`, `tsc`), and eval suite |
 
 - **Web UI:** `http://localhost:5173` (routes through Go Gateway `:8080`)
   - Includes **4 pre-seeded specifications** (`payment-idempotency-api`, `jwt-auth-middleware`, `task-tracker-api`, `webhook-ingestion-service`), **5 Quick Demo Scenarios**, an inline **One-Line Integration** bar, **CLI / PR Bot / MCP** help modal, and a **Підтримка** (`mailto:`) button.
-- **Go CLI & TUI (1-Line Invocation & Flags):**
+- **Direct Go CLI flags (when customizing):**
   ```bash
   make cli
   ./bin/specforge --help
-  ./bin/specforge tui                                                                   # [d] demo snippets, [c] chat, [?] help
   ./bin/specforge audit -p payment-idempotency-api -c "def pay(amount: float): pass" --ci -a "How to fix?"
   ./bin/specforge audit -p my-api --spec-file ./spec.md -f ./app.py --format md -o report.md -q
   cat app.py | ./bin/specforge audit -p jwt-auth-middleware --stdin --json --min-score 80
-  ./bin/specforge audit -p payment-idempotency-api --diff-base main --fail-on blocker
+  ./bin/specforge audit -p payment-idempotency-api --diff-base main --fail-on clarification
   ./bin/specforge projects --json && ./bin/specforge chat <session-id> -m "Show Decimal fix"
   ```
 
@@ -73,7 +97,7 @@ uv run python -m app.pr_bot \
   --exclude-path tests/ \
   --exclude-path evals/ \
   --exclude-path demo_data/ \
-  --fail-on-fail
+  --fail-on-clarification # or --fail-on-fail
 ```
 
 - Audits only source changes (`--include-path` / `--exclude-path`) and posts or updates a single PR review comment (`<!-- specforge-pr-bot -->`) with compliance score, violations, collapsible patch diff, and generated `pytest` tests.
