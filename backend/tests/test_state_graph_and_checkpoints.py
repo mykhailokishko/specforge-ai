@@ -94,3 +94,58 @@ async def test_run_once_raises_runtime_error_on_stream_error():
     assert format_sse("error", {"detail": "x"}).startswith("event: error")
     with pytest.raises(RuntimeError, match="database offline"):
         await graph.run_once("payment-idempotency-api", "def pay(): pass")
+
+
+async def test_get_audit_session_endpoint_restores_report_trace_and_chat():
+    from httpx import ASGITransport, AsyncClient
+
+    from app.api.deps import get_session_repo, get_spec_repo
+    from app.main import app
+    from app.repositories.spec_repo import InMemorySpecRepository
+
+    spec_repo = InMemorySpecRepository()
+    await spec_repo.upsert_project(
+        slug="payment-idempotency-api",
+        name="Payment API",
+        description="Payment spec",
+        spec_text="# Idempotency\nUse Decimal and idempotency_key for payments.\n",
+    )
+    session_repo = InMemorySessionRepository()
+
+    app.dependency_overrides[get_spec_repo] = lambda: spec_repo
+    app.dependency_overrides[get_session_repo] = lambda: session_repo
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            missing = await client.get("/api/v1/audits/non-existent-id")
+            assert missing.status_code == 404
+
+            audit_resp = await client.post(
+                "/api/v1/audits",
+                json={
+                    "project_slug": "payment-idempotency-api",
+                    "code_or_task": "def pay(amount: float): return amount",
+                },
+            )
+            assert audit_resp.status_code == 200
+            session_id = audit_resp.json()["session_id"]
+
+            chat_resp = await client.post(
+                f"/api/v1/audits/{session_id}/chat",
+                json={"message": "How do I fix Decimal money?"},
+            )
+            assert chat_resp.status_code == 200
+
+            detail_resp = await client.get(f"/api/v1/audits/{session_id}")
+            assert detail_resp.status_code == 200
+            payload = detail_resp.json()
+            assert payload["session_id"] == session_id
+            assert payload["project_slug"] == "payment-idempotency-api"
+            assert payload["final_report"]["status"] in ("PASS", "WARN", "FAIL", "NEEDS_CLARIFICATION")
+            assert "RetrieveSpec" in payload["visited_nodes"]
+            assert "FinalizePassReport" in payload["visited_nodes"]
+            assert len(payload["trace_spans"]) >= 2
+            assert len(payload["chat_history"]) == 2
+            assert payload["chat_history"][0]["role"] == "user"
+            assert payload["chat_history"][1]["role"] == "assistant"
+    finally:
+        app.dependency_overrides.clear()

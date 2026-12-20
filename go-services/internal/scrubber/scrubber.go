@@ -14,12 +14,15 @@ type patternRule struct {
 
 var rules = []patternRule{
 	{name: "aws_access_key", re: regexp.MustCompile(`AKIA[0-9A-Z]{16}`), mask: "[REDACTED_AWS_KEY]"},
-	{name: "gemini_api_key", re: regexp.MustCompile(`AIza[0-9A-Za-z\-_]{30,}`), mask: "[REDACTED_GEMINI_KEY]"},
+	{name: "gemini_api_key", re: regexp.MustCompile(`(?:AIza[0-9A-Za-z\-_]{30,}|AQ\.[0-9A-Za-z\-_]{25,})`), mask: "[REDACTED_GEMINI_KEY]"},
 	{name: "openai_anthropic_key", re: regexp.MustCompile(`sk-(?:ant-|proj-)?[A-Za-z0-9\-_]{20,}`), mask: "[REDACTED_API_KEY]"},
+	{name: "github_token", re: regexp.MustCompile(`(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})`), mask: "[REDACTED_GITHUB_TOKEN]"},
+	{name: "slack_token", re: regexp.MustCompile(`xox[baprs]-[A-Za-z0-9\-]{10,}`), mask: "[REDACTED_SLACK_TOKEN]"},
+	{name: "private_key_pem", re: regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----`), mask: "[REDACTED_PRIVATE_KEY]"},
 	{name: "bearer_token", re: regexp.MustCompile(`(?i)Bearer\s+[A-Za-z0-9\-._~+/]+=*`), mask: "Bearer [REDACTED_TOKEN]"},
 	{name: "jwt_token", re: regexp.MustCompile(`eyJ[A-Za-z0-9\-_]+\.eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+`), mask: "[REDACTED_JWT]"},
 	{name: "db_uri_password", re: regexp.MustCompile(`(postgres(?:ql)?|mysql|redis|mongodb)://([^:\s]+):([^@\s]+)@`), mask: "$1://$2:[REDACTED_PASS]@"},
-	{name: "env_secret", re: regexp.MustCompile(`(?i)\b(API_KEY|SECRET_KEY|PASSWORD|PRIVATE_KEY|ACCESS_TOKEN|DB_PASS)\s*=\s*["']?[^\[\s"'\n][^\s"'\n]{5,}["']?`), mask: "$1=[REDACTED_SECRET]"},
+	{name: "env_secret", re: regexp.MustCompile(`(?i)\b(API_KEY|SECRET_KEY|PASSWORD|PRIVATE_KEY|ACCESS_TOKEN|AUTH_TOKEN|DB_PASS|SECRET)\s*[:=]\s*["']?[^\[\s"'\n][^\s"'\n]{5,}["']?`), mask: "$1=[REDACTED_SECRET]"},
 }
 
 // Result holds scrubbed text and count of redactions performed.

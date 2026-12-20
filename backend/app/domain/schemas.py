@@ -75,3 +75,18 @@ class ChatResponse(BaseModel):
     session_id: str
     reply: str
     model_used: str
+
+
+class SessionDetailTurn(BaseModel):
+    role: str
+    content: str
+
+
+class SessionDetailResponse(BaseModel):
+    session_id: str
+    project_slug: str
+    code_or_task: str
+    final_report: AuditReport | None = None
+    visited_nodes: list[str] = Field(default_factory=list)
+    trace_spans: list[TraceSpan] = Field(default_factory=list)
+    chat_history: list[SessionDetailTurn] = Field(default_factory=list)

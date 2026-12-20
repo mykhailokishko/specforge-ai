@@ -1,12 +1,28 @@
 import { Check, CheckCircle2, Copy, ExternalLink, HelpCircle, Mail, Shield, Terminal } from "lucide-react";
 import { useEffect, useState } from "react";
-import { listProjects, sendFollowUpChat, streamAudit, upsertProject } from "./api/client";
+import {
+  getSessionDetail,
+  listProjects,
+  sendFollowUpChat,
+  streamAudit,
+  upsertProject,
+} from "./api/client";
 import { AgentTracePanel } from "./components/AgentTracePanel";
 import { AuditReportCard } from "./components/AuditReportCard";
 import { DeveloperHelpModal } from "./components/DeveloperHelpModal";
 import { FollowUpChat } from "./components/FollowUpChat";
+import { SessionGraphBar } from "./components/SessionGraphBar";
 import { SpecPanel } from "./components/SpecPanel";
 import { DEMO_PRESETS, type DemoPreset } from "./data/demoPresets";
+import {
+  addSessionNode,
+  clearSessionGraph,
+  getOrCreateBrowserOwnerId,
+  loadSessionGraph,
+  makeSessionLabel,
+  orderSessionGraph,
+  type SessionGraphNode,
+} from "./utils/sessionGraph";
 import type {
   AuditReport,
   ChatTurn,
@@ -65,6 +81,66 @@ export function App() {
   const [chatTurns, setChatTurns] = useState<ChatTurn[]>([]);
   const [helpOpen, setHelpOpen] = useState(false);
   const [copiedQuick, setCopiedQuick] = useState<string | null>(null);
+  const [sessionNodes, setSessionNodes] = useState<SessionGraphNode[]>(() => loadSessionGraph());
+  const [branchParentId, setBranchParentId] = useState<string | null>(null);
+  const [loadingSessionId, setLoadingSessionId] = useState<string | null>(null);
+
+  const orderedSessionNodes = orderSessionGraph(sessionNodes);
+
+  const syncSessionUrl = (sessionId: string | null) => {
+    try {
+      const url = new URL(window.location.href);
+      if (sessionId) {
+        url.searchParams.set("session", sessionId);
+      } else {
+        url.searchParams.delete("session");
+      }
+      window.history.replaceState({}, "", url.toString());
+    } catch {
+      // Ignore history errors.
+    }
+  };
+
+  const handleSelectSession = async (sessionId: string) => {
+    setLoadingSessionId(sessionId);
+    setErrorMsg("");
+    try {
+      const detail = await getSessionDetail(sessionId);
+      setSelectedSlug(detail.project_slug);
+      setCodeInput(detail.code_or_task);
+      setVisitedNodes(detail.visited_nodes);
+      setSpans(detail.trace_spans);
+      setChunks([]);
+      setChatTurns(detail.chat_history);
+      if (detail.final_report) {
+        setReport(detail.final_report);
+      } else {
+        setReport(null);
+      }
+      setBranchParentId(detail.session_id);
+      syncSessionUrl(detail.session_id);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? `${err.message} (if the backend restarted in memory mode, that session may be gone)`
+          : "Failed to restore session",
+      );
+    } finally {
+      setLoadingSessionId(null);
+    }
+  };
+
+  const handleStartNewRoot = () => {
+    setBranchParentId(null);
+    syncSessionUrl(null);
+  };
+
+  const handleClearHistory = () => {
+    clearSessionGraph();
+    setSessionNodes([]);
+    setBranchParentId(null);
+    syncSessionUrl(null);
+  };
 
   const quickCopy = async (id: string, cmd: string) => {
     await navigator.clipboard.writeText(cmd);
@@ -106,6 +182,16 @@ export function App() {
     };
 
     void loadWithRetry();
+    // Ensure anonymous browser owner ID exists and restore ?session=<id> if present.
+    getOrCreateBrowserOwnerId();
+    try {
+      const initialSession = new URLSearchParams(window.location.search).get("session");
+      if (initialSession) {
+        void handleSelectSession(initialSession);
+      }
+    } catch {
+      // Ignore URL parsing errors.
+    }
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
@@ -162,6 +248,21 @@ export function App() {
       });
       if (finalRep) {
         setReport(finalRep);
+        if (finalRep.session_id) {
+          setSessionNodes((prev) =>
+            addSessionNode(prev, {
+              session_id: finalRep.session_id,
+              parent_session_id: branchParentId,
+              project_slug: selectedSlug,
+              status: finalRep.status,
+              compliance_score: finalRep.compliance_score,
+              label: makeSessionLabel(codeInput, selectedSlug),
+              created_at: Date.now(),
+            }),
+          );
+          setBranchParentId(finalRep.session_id);
+          syncSessionUrl(finalRep.session_id);
+        }
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Audit failed");
@@ -234,6 +335,16 @@ export function App() {
           </div>
         </div>
       </header>
+
+      <SessionGraphBar
+        items={orderedSessionNodes}
+        activeSessionId={report?.session_id || null}
+        branchParentId={branchParentId}
+        loadingSessionId={loadingSessionId}
+        onSelectSession={(id) => void handleSelectSession(id)}
+        onStartNewRoot={handleStartNewRoot}
+        onClearHistory={handleClearHistory}
+      />
 
       <main className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 gap-6 p-6 lg:grid-cols-2">
         <SpecPanel
