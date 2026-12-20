@@ -59,6 +59,7 @@ def finalize_pass_report(report: AuditReport, telemetry: Telemetry, session_id: 
         report.status = "WARN"
         report.compliance_score = 50
         report.violations = []
+        report.clarifying_questions = []
         report.generated_tests = []
         report.patch_diff = ""
     elif any(v.severity == "BLOCKER" for v in report.violations):

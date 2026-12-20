@@ -62,3 +62,35 @@ async def test_underspecified_feature_idea_returns_needs_clarification():
     assert report.status == "NEEDS_CLARIFICATION"
     assert report.compliance_score < 70
     assert len(report.clarifying_questions) >= 3
+
+
+def test_finalize_pass_report_clears_clarifying_questions_when_not_in_spec():
+    from app.agent.tools import finalize_pass_report
+    from app.domain.schemas import AuditReport, Telemetry
+
+    report = AuditReport(
+        status="NEEDS_CLARIFICATION",
+        compliance_score=45,
+        not_in_spec=True,
+        summary="Unrelated submission",
+        clarifying_questions=["Should not remain"],
+    )
+    finalized = finalize_pass_report(report, Telemetry(), "sess-1")
+    assert finalized.status == "WARN"
+    assert finalized.compliance_score == 50
+    assert finalized.clarifying_questions == []
+
+
+async def test_run_once_raises_runtime_error_on_stream_error():
+    import pytest
+
+    from app.agent.graph import format_sse
+
+    class FailingSpecRepo:
+        async def hybrid_search(self, project_slug: str, query: str, top_k: int = 5, threshold: float | None = None):
+            raise RuntimeError("database offline")
+
+    graph = SpecAuditStateGraph(spec_repo=FailingSpecRepo(), session_repo=InMemorySessionRepository())
+    assert format_sse("error", {"detail": "x"}).startswith("event: error")
+    with pytest.raises(RuntimeError, match="database offline"):
+        await graph.run_once("payment-idempotency-api", "def pay(): pass")

@@ -7,11 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-20
+
 ### Added
 - **Enhanced `specforge` Go CLI (`go-services/cmd/specforge`, `internal/client`)**:
   - Added `specforge projects` to list indexed specifications and `specforge chat <session-id> --message "..."` for terminal follow-up Q&A with local secret scrubbing.
-  - Added `--diff-base <ref>` (audit `git diff <ref>...HEAD`) and `--json` output mode to `specforge audit`.
-  - Handled structured `event: error` SSE frames in `client.StreamAudit`.
+  - Added `--diff-base <ref>` (audit `git diff <ref>...HEAD`), `--json`, and `--fail-on clarification` output/exit modes to `specforge audit`.
+  - Handled structured `event: error` SSE frames in `client.StreamAudit` and `SpecAuditStateGraph.run_once`.
+- **`NEEDS_CLARIFICATION` Parity Across CLI, TUI, PR Bot & Frontend**:
+  - Rendered `Clarifying Questions` sections in Markdown/plain-text PR formatters (`backend/app/pr_bot.py`, `frontend/src/utils/prFormatter.ts`), Go CLI Markdown/text output, and Bubble Tea TUI (`infoStyle` badge via `statusBadgeStyle`).
+  - Added `--fail-on-clarification` parity (`should_fail_exit`) to `backend/app/pr_bot.py`, matching the Go CLI's `--fail-on clarification` exit semantics.
+  - Cleared `clarifying_questions` when `not_in_spec=True` in `finalize_pass_report`.
+- **UX-Friendly `Makefile` Commands**:
+  - Added self-documenting `make` (`help`) menu plus `doctor`, `projects`, `tui`, `demo-buggy`, `demo-clean`, `demo-clarify`, `demo-md`, `demo-json`, `pr-check`, and `pr-check-strict`.
+  - Updated `README.md` with real-world usage scenarios, command/output matrix, and expected audit statuses.
 - **GitHub PR Audit Bot (`backend/app/pr_bot.py`, `.github/workflows/pr-audit.yml`)**:
   - Added `python -m app.pr_bot` CLI to audit `git diff` or `--diff-file` against built-in or custom `--spec-file` specifications.
   - Added idempotent GitHub PR comment creation/updating via `<!-- specforge-pr-bot -->` marker and `--fail-on-fail` CI gate.
@@ -27,13 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added dedicated `AUDIT_SYSTEM_INSTRUCTION` and `CHAT_SYSTEM_INSTRUCTION` with evidence grounding, scoring rubric, `not_in_spec` guard, `temperature=0.0`, and empty-response validation.
 
 ### Fixed
-- **Bubble Tea TUI Chat Input (`go-services/internal/tui/model.go`)**: Fixed `tea.KeySpace` handling and UTF-8 rune Backspace in follow-up chat mode.
-- **PR Bot Diff Path Filtering (`backend/app/pr_bot.py`, `.github/workflows/pr-audit.yml`)**: Added `filter_unified_diff()` (`--include-path`, `--exclude-path`) to skip tests/evals/demo fixtures.
+- **Bubble Tea TUI Chat Input & Badge Test (`go-services/internal/tui/model.go`, `model_test.go`)**: Fixed `tea.KeySpace` handling and UTF-8 rune Backspace in follow-up chat mode, and extracted `statusBadgeStyle` so non-TTY badge tests verify styles deterministically.
+- **PR Bot Diff Path Filtering (`backend/app/pr_bot.py`, `.github/workflows/pr-audit.yml`)**: Added `filter_unified_diff()` with `--include-path` and `--exclude-path` flags (`backend/app/` included; `tests/`, `evals/`, `demo_data/` excluded) to prevent false positives on test/demo fixtures.
 - **PostgreSQL Hybrid RAG Thresholds (`backend/app/repositories/spec_repo.py`, `core/config.py`)**: Tuned `similarity_threshold=0.55` and `fts_rank > 0.01` so CLI/TUI code audits match spec rules reliably.
-
-### Fixed
-- **PR Bot Diff Path Filtering (`backend/app/pr_bot.py`, `.github/workflows/pr-audit.yml`)**:
-  - Added `filter_unified_diff()` with `--include-path` and `--exclude-path` flags (`backend/app/` included; `tests/`, `evals/`, `demo_data/` excluded) to prevent false positives on test/demo fixtures.
 
 ## [0.2.0] - 2026-12-13
 

@@ -48,3 +48,50 @@ func TestHelpToggleAndDemoCycle(t *testing.T) {
 		t.Fatalf("expected demoIdx=1 and cursor=1, got demoIdx=%d cursor=%d", m.demoIdx, m.cursor)
 	}
 }
+
+func TestNeedsClarificationRendersQuestionsAndNonPassBadge(t *testing.T) {
+	m := NewModel(client.New("http://localhost:8080"), "")
+	m.report = &client.AuditReport{
+		SessionID:       "sess-clarify-001",
+		Status:          "NEEDS_CLARIFICATION",
+		ComplianceScore: 45,
+		NotInSpec:       false,
+		Summary:         "Feature description omits authentication and pagination details.",
+		Violations:      []client.Violation{},
+		ClarifyingQuestions: []string{
+			"Which authentication model should protect these endpoints?",
+			"What maximum page size and default pagination limit apply?",
+		},
+		GeneratedTests: []string{},
+		PatchDiff:      "",
+		Telemetry: client.Telemetry{
+			Provider:   "mock",
+			ModelUsed:  "deterministic-mock",
+			ToolCalls:  2,
+			TokensUsed: 240,
+			LatencyMs:  12,
+			CacheHit:   false,
+		},
+	}
+	view := m.View()
+	for _, want := range []string{
+		"NEEDS_CLARIFICATION",
+		"Score: 45/100",
+		"OutOfSpec: false",
+		"Model: deterministic-mock",
+		"Feature description omits authentication and pagination details.",
+		"Clarifying Questions:",
+		"1. Which authentication model should protect these endpoints?",
+		"2. What maximum page size and default pagination limit apply?",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected view to contain %q, got:\n%s", want, view)
+		}
+	}
+	if statusBadgeStyle("NEEDS_CLARIFICATION").GetForeground() == passStyle.GetForeground() {
+		t.Fatalf("expected NEEDS_CLARIFICATION not to use passStyle foreground")
+	}
+	if statusBadgeStyle("NEEDS_CLARIFICATION").GetForeground() != infoStyle.GetForeground() {
+		t.Fatalf("expected NEEDS_CLARIFICATION to use infoStyle foreground")
+	}
+}

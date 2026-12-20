@@ -73,6 +73,13 @@ def format_pr_markdown(report: AuditReport, project_slug: str) -> str:
         "",
     ]
 
+    if report.clarifying_questions:
+        lines.append("### Clarifying Questions")
+        lines.append("")
+        for q in report.clarifying_questions:
+            lines.append(f"- {q}")
+        lines.append("")
+
     if report.violations:
         lines.append("### Detected Violations")
         lines.append("")
@@ -193,6 +200,16 @@ def _read_git_diff(base_ref: str) -> str:
     return proc.stdout
 
 
+def should_fail_exit(report: AuditReport, fail_on_fail: bool = False, fail_on_clarification: bool = False) -> bool:
+    """Return True when the PR bot should exit 1 for the given audit report."""
+    has_blocker = any(v.severity == "BLOCKER" for v in report.violations)
+    if fail_on_clarification:
+        return report.status in ("NEEDS_CLARIFICATION", "WARN", "FAIL") or has_blocker
+    if fail_on_fail:
+        return report.status == "FAIL"
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="SpecForge AI GitHub PR Audit Bot")
     parser.add_argument("--project", default="payment-idempotency-api", help="Target specification slug")
@@ -202,6 +219,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, default=None, help="Optional path to write Markdown comment")
     parser.add_argument("--post-github", action="store_true", help="Post comment to GitHub PR via env vars")
     parser.add_argument("--fail-on-fail", action="store_true", help="Exit 1 if audit status is FAIL")
+    parser.add_argument(
+        "--fail-on-clarification",
+        action="store_true",
+        help="Exit 1 if audit status is NEEDS_CLARIFICATION, WARN, FAIL, or has a BLOCKER violation",
+    )
     parser.add_argument(
         "--include-path",
         action="append",
@@ -258,7 +280,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"SpecForge PR Bot: {action} PR comment on {repo_name}#{pr_num_raw}")
 
-    if args.fail_on_fail and report.status == "FAIL":
+    if should_fail_exit(
+        report,
+        fail_on_fail=args.fail_on_fail,
+        fail_on_clarification=args.fail_on_clarification,
+    ):
         return 1
     return 0
 

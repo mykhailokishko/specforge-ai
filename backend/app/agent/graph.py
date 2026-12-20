@@ -191,8 +191,13 @@ class SpecAuditStateGraph:
             if frame.startswith("event: node_started"):
                 line = frame.splitlines()[1].removeprefix("data: ")
                 visited.append(json.loads(line)["node"])
+            elif frame.startswith("event: error"):
+                line = frame.splitlines()[1].removeprefix("data: ")
+                detail = json.loads(line).get("detail", "Audit stream failed")
+                raise RuntimeError(str(detail))
             elif frame.startswith("event: final_report"):
                 line = frame.splitlines()[1].removeprefix("data: ")
                 report = AuditReport.model_validate_json(line)
-        assert report is not None
+        if report is None:
+            raise RuntimeError("Audit stream ended without final_report event")
         return report, visited

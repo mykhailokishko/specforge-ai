@@ -27,6 +27,39 @@ func TestShouldFailExit(t *testing.T) {
 	if !shouldFailExit(repFail, "blocker", 0) {
 		t.Fatal("expected blocker to fail on BLOCKER violation")
 	}
+	repClarify := &client.AuditReport{
+		Status:              "NEEDS_CLARIFICATION",
+		ComplianceScore:     45,
+		ClarifyingQuestions: []string{"Which auth model?"},
+	}
+	if shouldFailExit(repClarify, "warn", 0) {
+		t.Fatal("expected warn to NOT fail on NEEDS_CLARIFICATION")
+	}
+	if !shouldFailExit(repClarify, "clarification", 0) {
+		t.Fatal("expected clarification to fail on NEEDS_CLARIFICATION")
+	}
+	if !shouldFailExit(repWarn, "clarification", 0) {
+		t.Fatal("expected clarification to fail on WARN")
+	}
+	if !shouldFailExit(repFail, "clarification", 0) {
+		t.Fatal("expected clarification to fail on FAIL")
+	}
+}
+
+func TestFormatMarkdownReportIncludesClarifyingQuestions(t *testing.T) {
+	rep := &client.AuditReport{
+		SessionID:           "sess-456",
+		Status:              "NEEDS_CLARIFICATION",
+		ComplianceScore:     45,
+		Summary:             "Too high level",
+		ClarifyingQuestions: []string{"Which auth model?", "What pagination limit?"},
+	}
+	md := formatMarkdownReport(rep, "task-tracker-api")
+	for _, want := range []string{"NEEDS_CLARIFICATION", "### Clarifying Questions", "1. Which auth model?", "2. What pagination limit?"} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("expected markdown to contain %q", want)
+		}
+	}
 }
 
 func TestFormatMarkdownReport(t *testing.T) {

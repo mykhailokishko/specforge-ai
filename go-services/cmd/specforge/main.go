@@ -36,6 +36,13 @@ func formatMarkdownReport(report *client.AuditReport, projectSlug string) string
 	if report.Summary != "" {
 		fmt.Fprintf(&b, "%s\n\n", report.Summary)
 	}
+	if len(report.ClarifyingQuestions) > 0 {
+		b.WriteString("### Clarifying Questions\n\n")
+		for i, q := range report.ClarifyingQuestions {
+			fmt.Fprintf(&b, "%d. %s\n", i+1, q)
+		}
+		b.WriteString("\n")
+	}
 	if len(report.Violations) > 0 {
 		b.WriteString("### Violations\n\n")
 		for _, v := range report.Violations {
@@ -59,6 +66,8 @@ func shouldFailExit(report *client.AuditReport, failOn string, minScore int) boo
 	switch strings.ToLower(failOn) {
 	case "never", "":
 		return false
+	case "clarification":
+		return report.Status == "NEEDS_CLARIFICATION" || report.Status == "WARN" || report.Status == "FAIL" || hasBlocker(report.Violations)
 	case "warn":
 		return report.Status == "WARN" || report.Status == "FAIL" || hasBlocker(report.Violations)
 	case "fail":
@@ -277,7 +286,7 @@ func main() {
 	auditCmd.Flags().StringVarP(&outputPath, "output", "o", "", "Write rendered report to file")
 	auditCmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Suppress live SSE progress frames")
 	auditCmd.Flags().BoolVar(&noScrub, "no-scrub", false, "Disable client-side secret scrubbing")
-	auditCmd.Flags().StringVar(&failOn, "fail-on", "never", "Exit 1 condition: never | blocker | fail | warn")
+	auditCmd.Flags().StringVar(&failOn, "fail-on", "never", "Exit 1 condition: never | blocker | fail | warn | clarification")
 	auditCmd.Flags().IntVar(&minScore, "min-score", 0, "Exit 1 if compliance_score < min-score (1..100)")
 	auditCmd.Flags().StringVarP(&askFollowUp, "ask", "a", "", "Immediately ask a follow-up question after audit")
 
