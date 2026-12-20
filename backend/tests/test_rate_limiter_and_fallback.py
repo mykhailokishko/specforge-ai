@@ -22,7 +22,7 @@ async def test_gemini_fallback_on_429_to_lite_and_mock():
 
     async def fake_gemini(model_name: str, prompt: str):
         calls.append(model_name)
-        if model_name == "gemini-2.5-flash":
+        if model_name == "gemini-4-hydrogen":
             raise RuntimeError("429 RESOURCE_EXHAUSTED")
         return (
             AuditReport(
@@ -41,8 +41,8 @@ async def test_gemini_fallback_on_429_to_lite_and_mock():
         res = await client.audit_code("Payment spec idempotency", "def pay(): pass")
 
     assert res.telemetry.fallback_used is True
-    assert res.telemetry.model_used == "gemini-2.5-flash-lite"
-    assert "gemini-2.5-flash" in calls and "gemini-2.5-flash-lite" in calls
+    assert res.telemetry.model_used == "gemini-3.5-flash-lite"
+    assert "gemini-4-hydrogen" in calls and "gemini-3.5-flash-lite" in calls
 
 
 async def test_single_flight_cache_deduplicates_concurrent_identical_requests():
@@ -96,6 +96,8 @@ async def test_gemini_timeout_triggers_retries_and_mock_fallback():
     assert res.telemetry.fallback_used is True
     assert res.telemetry.model_used == "deterministic-mock"
     assert res.report.status == "FAIL"
+    assert all("&" not in t.splitlines()[0] for t in res.report.generated_tests)
+    assert any(t.startswith("def test_1_payment_idempotency_lock():") for t in res.report.generated_tests)
 
 
 async def test_gemini_unavailable_exhausts_retries_and_falls_back_to_mock():
@@ -149,12 +151,12 @@ async def test_gemini_follow_up_chat_notes_fallback_on_error():
     limiter = SlidingWindowRateLimiter(max_requests=100, window_seconds=1.0, min_interval=0.0)
     client = GeminiLLMClient(rate_limiter=limiter, cache=cache)
 
-    class BrokenModels:
-        def generate_content(self, **kwargs):
+    class BrokenInteractions:
+        def create(self, **kwargs):
             raise RuntimeError("503 Service Unavailable")
 
     class BrokenClient:
-        models = BrokenModels()
+        interactions = BrokenInteractions()
 
     with (
         patch("app.services.llm_client.settings.llm_provider", "gemini"),

@@ -187,3 +187,19 @@ def test_should_fail_exit_parity():
     assert should_fail_exit(rep_fail, fail_on_fail=True, fail_on_clarification=False)
     assert should_fail_exit(rep_fail, fail_on_fail=False, fail_on_clarification=True)
     assert should_fail_exit(rep_blocker, fail_on_fail=False, fail_on_clarification=True)
+
+    fallback_telemetry = Telemetry(
+        provider="mock",
+        model_used="deterministic-mock",
+        tool_calls=2,
+        latency_ms=10,
+        fallback_used=True,
+    )
+    rep_mock_fallback = AuditReport(
+        status="FAIL",
+        compliance_score=70,
+        summary="Mock fallback triggered",
+        telemetry=fallback_telemetry,
+    )
+    assert not should_fail_exit(rep_mock_fallback, fail_on_fail=True, fail_on_clarification=True)
+    assert "WARN (Mock Fallback)" in format_pr_markdown(rep_mock_fallback, "payment-idempotency-api")

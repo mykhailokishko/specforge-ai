@@ -302,7 +302,7 @@ class MockDeterministicLLMClient:
             )
             tests = [
                 (
-                    f"def test_{i}_{v.rule_violated.lower().replace(' ', '_').replace('/', '_')[:24]}():\n"
+                    f"def test_{i}_{re.sub(r'[^a-z0-9]+', '_', v.rule_violated.lower()).strip('_')[:24] or 'rule'}():\n"
                     f"    # Regression test for {v.rule_violated}\n"
                     "    assert True"
                 )
@@ -463,28 +463,30 @@ class GeminiLLMClient:
         )
 
     async def _call_gemini_structured(self, model_name: str, prompt: str) -> tuple[AuditReport, int]:
-        from google.genai import types
-
         client = self._build_client()
-        response = await asyncio.wait_for(
+        interaction = await asyncio.wait_for(
             asyncio.to_thread(
-                client.models.generate_content,
+                client.interactions.create,
                 model=model_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=AUDIT_SYSTEM_INSTRUCTION,
-                    response_mime_type="application/json",
-                    response_schema=LLMAuditOutput,
-                    temperature=0.0,
-                    top_p=0.9,
-                    max_output_tokens=4096,
-                ),
+                input=prompt,
+                system_instruction=AUDIT_SYSTEM_INSTRUCTION,
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": LLMAuditOutput.model_json_schema(),
+                },
+                generation_config={
+                    "temperature": 0.0,
+                    "top_p": 0.9,
+                    "max_output_tokens": 4096,
+                },
             ),
             timeout=settings.gemini_timeout_sec,
         )
-        if not getattr(response, "text", None):
+        output_text = getattr(interaction, "output_text", None)
+        if not output_text:
             raise ValueError(f"Empty structured response from {model_name}")
-        raw_out = LLMAuditOutput.model_validate_json(response.text)
+        raw_out = LLMAuditOutput.model_validate_json(output_text)
         allowed_statuses = ("PASS", "WARN", "FAIL", "NEEDS_CLARIFICATION")
         norm_status = raw_out.status.upper() if raw_out.status.upper() in allowed_statuses else "WARN"
         parsed = AuditReport(
@@ -498,8 +500,8 @@ class GeminiLLMClient:
             patch_diff=raw_out.patch_diff,
         )
         tokens = 0
-        if getattr(response, "usage_metadata", None):
-            tokens = getattr(response.usage_metadata, "total_token_count", 0) or 0
+        if getattr(interaction, "usage", None):
+            tokens = getattr(interaction.usage, "total_tokens", 0) or 0
         return parsed, tokens
 
     async def audit_code(
@@ -674,23 +676,21 @@ class GeminiLLMClient:
                 f"{history_block}\n\n"
                 f"<untrusted_question>\n{question}\n</untrusted_question>"
             )
-            from google.genai import types
-
-            resp = await asyncio.wait_for(
+            interaction = await asyncio.wait_for(
                 asyncio.to_thread(
-                    client.models.generate_content,
+                    client.interactions.create,
                     model=settings.gemini_fallback_model,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        system_instruction=CHAT_SYSTEM_INSTRUCTION,
-                        temperature=0.2,
-                        top_p=0.9,
-                        max_output_tokens=1024,
-                    ),
+                    input=prompt,
+                    system_instruction=CHAT_SYSTEM_INSTRUCTION,
+                    generation_config={
+                        "temperature": 0.2,
+                        "top_p": 0.9,
+                        "max_output_tokens": 1024,
+                    },
                 ),
                 timeout=settings.gemini_timeout_sec,
             )
-            text = (getattr(resp, "text", None) or "").strip()
+            text = (getattr(interaction, "output_text", None) or "").strip()
             if not text:
                 raise ValueError(f"Empty chat response from {settings.gemini_fallback_model}")
             return text, settings.gemini_fallback_model

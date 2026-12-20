@@ -59,8 +59,11 @@ def filter_unified_diff(
 
 def format_pr_markdown(report: AuditReport, project_slug: str) -> str:
     """Render an AuditReport as a GitHub Pull Request review comment."""
+    is_mock_fallback = report.telemetry.fallback_used and report.telemetry.model_used == "deterministic-mock"
     badge = (
-        "PASS" if report.status == "PASS" else ("WARN (Out of Spec)" if report.not_in_spec else report.status)
+        "WARN (Mock Fallback)"
+        if is_mock_fallback
+        else ("PASS" if report.status == "PASS" else ("WARN (Out of Spec)" if report.not_in_spec else report.status))
     )
     lines: list[str] = [
         PR_COMMENT_MARKER,
@@ -202,6 +205,8 @@ def _read_git_diff(base_ref: str) -> str:
 
 def should_fail_exit(report: AuditReport, fail_on_fail: bool = False, fail_on_clarification: bool = False) -> bool:
     """Return True when the PR bot should exit 1 for the given audit report."""
+    if report.telemetry.fallback_used and report.telemetry.model_used == "deterministic-mock":
+        return False
     has_blocker = any(v.severity == "BLOCKER" for v in report.violations)
     if fail_on_clarification:
         return report.status in ("NEEDS_CLARIFICATION", "WARN", "FAIL") or has_blocker

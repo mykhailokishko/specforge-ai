@@ -7,8 +7,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://specforge:specforge@localhost:5432/specforge"
     llm_provider: str = "gemini"  # gemini | mock
     gemini_api_key: str = ""
-    gemini_primary_model: str = "gemini-2.5-flash"
-    gemini_fallback_model: str = "gemini-2.5-flash-lite"
+    gemini_primary_model: str = "gemini-4-hydrogen"
+    gemini_fallback_model: str = "gemini-3.5-flash-lite"
     gemini_embedding_model: str = "gemini-embedding-001"
     gemini_rpm_limit: int = 10
     gemini_min_interval_sec: float = 0.5
