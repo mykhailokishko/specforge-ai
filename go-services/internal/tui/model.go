@@ -19,6 +19,7 @@ var (
 	activeStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("86")).Bold(true)
 	errStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Bold(true)
 	warnStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Bold(true)
+	infoStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("39")).Bold(true)
 	passStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("42")).Bold(true)
 	mutedStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
 )
@@ -220,6 +221,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func statusBadgeStyle(status string) lipgloss.Style {
+	switch status {
+	case "FAIL":
+		return errStyle
+	case "WARN":
+		return warnStyle
+	case "NEEDS_CLARIFICATION":
+		return infoStyle
+	default:
+		return passStyle
+	}
+}
+
 func (m Model) View() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("SpecForge AI — Go Bubble Tea Terminal Dashboard"))
@@ -244,17 +258,18 @@ func (m Model) View() string {
 	b.WriteString("\n\n")
 
 	if m.report != nil {
-		badge := passStyle.Render(m.report.Status)
-		if m.report.Status == "FAIL" {
-			badge = errStyle.Render(m.report.Status)
-		} else if m.report.Status == "WARN" {
-			badge = warnStyle.Render(m.report.Status)
-		}
+		badge := statusBadgeStyle(m.report.Status).Render(m.report.Status)
 		var repLines []string
 		repLines = append(repLines, fmt.Sprintf("Status: %s | Score: %d/100 | OutOfSpec: %v | Model: %s | CacheHit: %v",
 			badge, m.report.ComplianceScore, m.report.NotInSpec, m.report.Telemetry.ModelUsed, m.report.Telemetry.CacheHit))
 		if m.report.Summary != "" {
 			repLines = append(repLines, mutedStyle.Render(m.report.Summary))
+		}
+		if len(m.report.ClarifyingQuestions) > 0 {
+			repLines = append(repLines, infoStyle.Render("Clarifying Questions:"))
+			for i, q := range m.report.ClarifyingQuestions {
+				repLines = append(repLines, fmt.Sprintf("  %d. %s", i+1, q))
+			}
 		}
 		for _, v := range m.report.Violations {
 			repLines = append(repLines, fmt.Sprintf("  [%s] %s — %s", v.Severity, v.RuleViolated, v.Explanation))

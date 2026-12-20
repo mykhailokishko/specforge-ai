@@ -8,9 +8,17 @@ export function formatGitHubPRReview(report: AuditReport): string {
     "",
   ];
 
-  if (report.violations.length === 0) {
+  if (report.clarifying_questions && report.clarifying_questions.length > 0) {
+    lines.push("### Clarifying Questions");
+    report.clarifying_questions.forEach((q, idx) => {
+      lines.push(`${idx + 1}. ${q}`);
+    });
+    lines.push("");
+  }
+
+  if (report.violations.length === 0 && report.status !== "NEEDS_CLARIFICATION") {
     lines.push("No specification violations detected.");
-  } else {
+  } else if (report.violations.length > 0) {
     lines.push("### Findings");
     for (const v of report.violations) {
       lines.push(`- **[${v.severity}] ${v.rule_violated}** (${v.line_hint || "general"})`);
@@ -38,9 +46,17 @@ export function formatPlainTextReport(report: AuditReport): string {
     "",
   ];
 
-  if (report.violations.length === 0) {
+  if (report.clarifying_questions && report.clarifying_questions.length > 0) {
+    lines.push("CLARIFYING QUESTIONS:");
+    report.clarifying_questions.forEach((q, idx) => {
+      lines.push(`  ${idx + 1}. ${q}`);
+    });
+    lines.push("");
+  }
+
+  if (report.violations.length === 0 && report.status !== "NEEDS_CLARIFICATION") {
     lines.push("No specification violations detected.");
-  } else {
+  } else if (report.violations.length > 0) {
     lines.push("FINDINGS:");
     for (const v of report.violations) {
       lines.push(`* [${v.severity}] ${v.rule_violated} (${v.line_hint || "general"})`);

@@ -129,3 +129,61 @@ def test_filter_unified_diff_includes_and_excludes(tmp_path: Path):
         ]
     )
     assert code == 0
+
+
+def test_format_pr_markdown_includes_clarifying_questions():
+    from app.domain.schemas import AuditReport
+
+    report = AuditReport(
+        status="NEEDS_CLARIFICATION",
+        compliance_score=45,
+        summary="Need more details",
+        clarifying_questions=["Which auth model?", "What pagination limit?"],
+    )
+    md = format_pr_markdown(report, "task-tracker-api")
+    assert "NEEDS_CLARIFICATION" in md
+    assert "### Clarifying Questions" in md
+    assert "- Which auth model?" in md
+    assert "- What pagination limit?" in md
+
+
+def test_should_fail_exit_parity():
+    from app.domain.schemas import AuditReport, Telemetry, Violation
+    from app.pr_bot import should_fail_exit
+
+    base_telemetry = Telemetry(provider="mock", model_used="deterministic-mock", tool_calls=2, latency_ms=10)
+    rep_pass = AuditReport(status="PASS", compliance_score=100, summary="Compliant", telemetry=base_telemetry)
+    rep_clarify = AuditReport(
+        status="NEEDS_CLARIFICATION",
+        compliance_score=45,
+        summary="Missing auth and pagination details",
+        clarifying_questions=["Which auth model?", "What pagination limit?"],
+        telemetry=base_telemetry,
+    )
+    rep_warn = AuditReport(status="WARN", compliance_score=85, summary="Minor warning", telemetry=base_telemetry)
+    rep_fail = AuditReport(status="FAIL", compliance_score=40, summary="Failed audit", telemetry=base_telemetry)
+    rep_blocker = AuditReport(
+        status="WARN",
+        compliance_score=70,
+        summary="Blocker present",
+        violations=[
+            Violation(
+                severity="BLOCKER",
+                rule_violated="Parameterized SQL",
+                explanation="String interpolation in query",
+                suggested_fix="Use bound parameters",
+                line_hint="line 12",
+            )
+        ],
+        telemetry=base_telemetry,
+    )
+
+    assert not should_fail_exit(rep_pass, fail_on_fail=True, fail_on_clarification=False)
+    assert not should_fail_exit(rep_pass, fail_on_fail=False, fail_on_clarification=True)
+    assert not should_fail_exit(rep_clarify, fail_on_fail=True, fail_on_clarification=False)
+    assert should_fail_exit(rep_clarify, fail_on_fail=False, fail_on_clarification=True)
+    assert not should_fail_exit(rep_warn, fail_on_fail=True, fail_on_clarification=False)
+    assert should_fail_exit(rep_warn, fail_on_fail=False, fail_on_clarification=True)
+    assert should_fail_exit(rep_fail, fail_on_fail=True, fail_on_clarification=False)
+    assert should_fail_exit(rep_fail, fail_on_fail=False, fail_on_clarification=True)
+    assert should_fail_exit(rep_blocker, fail_on_fail=False, fail_on_clarification=True)
