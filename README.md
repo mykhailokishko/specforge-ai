@@ -9,7 +9,7 @@
 SpecForge AI audits **your code, git diffs, or feature plans** strictly against **selected Markdown specifications** (rather than acting as an unconstrained code generator):
 
 1. **Match Spec (`RetrieveSpec`)**: Searches specification rules using Hybrid RAG (`pgvector` HNSW + PostgreSQL `tsvector` GIN with RRF). Unrelated inputs return `Out of Spec` (`WARN`) instead of hallucinated violations.
-2. **Analyze Code (`AuditCodeDiff`)**: Scrubs secrets (`API_KEY`, JWTs, PEM keys, GitHub/Slack tokens) and audits the submission against matched rules using Gemini (`2.5-flash` -> `2.5-flash-lite` -> deterministic mock).
+2. **Analyze Code (`AuditCodeDiff`)**: Scrubs secrets (`API_KEY`, `AQ.` keys, JWTs, PEM keys, GitHub/Slack tokens) and audits the submission against matched rules using the Gemini Interactions API (`gemini-4-hydrogen` -> `gemini-3.5-flash-lite` -> deterministic mock).
 3. **Suggest Fixes (`GeneratePatchAndTests`)**: Synthesizes patch diffs and `pytest` regression tests when violations are found (or displays `No Fixes Needed` when clean).
 4. **Finalize Report (`FinalizePassReport`)**: Enforces report invariants, emits the final `trace_span`, persists `final_report_json` + checkpoints in PostgreSQL, and enables **Checkpoint Follow-Up Chat** with conversation history.
 
@@ -24,7 +24,7 @@ flowchart LR
     GW["Go API Gateway (:8080)\nSecret Scrubber + Token Bucket + SSE Proxy"] --> API["FastAPI Backend (:8000)"]
     MCP --> Graph
     API --> Graph["Explicit State Graph\nRetrieve -> Audit -> [Cond] -> Patch/Finalize"]
-    Graph --> RL["Gemini Rate Limiter & LRU SHA-256 Cache\n(2.5-flash -> 2.5-flash-lite -> mock)"]
+    Graph --> RL["Gemini Interactions API Limiter & TTL/LRU Cache\n(gemini-4-hydrogen -> gemini-3.5-flash-lite -> mock)"]
     Graph --> DB[("PostgreSQL 16\npgvector HNSW + tsvector GIN")]
 ```
 
@@ -34,7 +34,7 @@ Use SpecForge AI as a **strict spec-checker** instead of an open-ended chatbot:
 
 - **Before coding (planning):** Submit a rough feature description → get `NEEDS_CLARIFICATION` with targeted questions on missing auth, limits, and edge cases.
 - **While coding (CLI / TUI / MCP):** Audit files or snippets locally with automatic pre-flight secret scrubbing.
-- **In Pull Requests (GitHub Actions / PR Bot):** Audit only changed source lines in a PR, post one updatable Markdown comment, and optionally fail CI on blockers or unclear specs (`--fail-on clarification` / `--fail-on-clarification`).
+- **In Pull Requests (GitHub Actions / PR Bot):** Audit only changed source lines in a PR, post one updatable Markdown comment, and optionally fail CI on blockers or unclear specs (`--fail-on clarification` in CLI / `--fail-on-clarification` in PR Bot).
 - **Hallucination guard:** Unrelated code or prose returns `WARN` (`Out of Spec`) instead of fabricated violations.
 
 ## Quick Start & Easy Commands
@@ -61,7 +61,7 @@ make           # Print all easy commands
 | `make test` / `make lint` / `make eval` | Quality checks | Run tests, linters (`go vet`, `ruff`, `tsc`), and eval suite |
 
 - **Web UI:** `http://localhost:5173` (routes through Go Gateway `:8080`)
-  - Includes **4 pre-seeded specifications** (`payment-idempotency-api`, `jwt-auth-middleware`, `task-tracker-api`, `webhook-ingestion-service`), **5 Quick Demo Scenarios**, an inline **One-Line Integration** bar, **CLI / PR Bot / MCP** help modal, and a **Підтримка** (`mailto:`) button.
+  - Includes **4 pre-seeded specifications** (`payment-idempotency-api`, `jwt-auth-middleware`, `task-tracker-api`, `webhook-ingestion-service`), **5 Quick Demo Scenarios**, an auth-less **Session History Graph** (`GET /api/v1/audits/{session_id}`), an inline **One-Line Integration** bar, **CLI / PR Bot / MCP** help modal, and a **Підтримка** (`mailto:`) button.
 - **Direct Go CLI flags (when customizing):**
   ```bash
   make cli
@@ -102,7 +102,7 @@ uv run python -m app.pr_bot \
   --fail-on-clarification # or --fail-on-fail
 ```
 
-- Audits only source changes (`--include-path` / `--exclude-path`) and posts or updates a single PR review comment (`<!-- specforge-pr-bot -->`) with compliance score, violations, collapsible patch diff, and generated `pytest` tests.
+- Audits only source changes (`--include-path` / `--exclude-path`) and posts or updates a single PR review comment (`<!-- specforge-pr-bot -->`) with compliance score, violations, collapsible patch diff, and generated `pytest` tests. When live Gemini falls back to `deterministic-mock`, the comment is labeled `WARN (Mock Fallback)` and exits `0` to avoid false-positive CI blocks.
 
 ## Claude Code / IDE MCP Configuration
 
@@ -127,6 +127,7 @@ Available MCP tools in `app.mcp_server`:
 
 ## Core Integrations
 
-- **Go CLI & TUI (`go-services/cmd/specforge`)**: `tui`, `audit` (`--file`, `--staged`, `--diff-base`, `--json`, `--ci`), `projects`, `index`, `chat`, `doctor`.
-- **GitHub PR Bot (`backend/app/pr_bot.py`)**: Automated PR diff compliance reviews via `.github/workflows/pr-audit.yml` with path filtering and idempotent PR comments.
-- **MCP Server (`backend/app/mcp_server.py`)**: IDE/agent integration with 6 tools (`list_spec_projects`, `register_spec`, `search_spec_rules`, `audit_code_snippet`, `audit_local_file`, `ask_audit_followup`).
+- **Go CLI & TUI (`go-services/cmd/specforge`)**: `tui`, `audit` (`--file`, `--staged`, `--diff-base`, `--json`, `--ci`), `projects`, `index`, `chat`, `doctor`. Routes through Go Gateway + FastAPI + PostgreSQL (shared backend with Web UI).
+- **GitHub PR Bot (`backend/app/pr_bot.py`)**: Automated PR diff compliance reviews via `.github/workflows/pr-audit.yml` with path filtering, idempotent PR comments, and in-memory execution for stateless CI.
+- **MCP Server (`backend/app/mcp_server.py`)**: IDE/agent integration with 6 tools (`list_spec_projects`, `register_spec`, `search_spec_rules`, `audit_code_snippet`, `audit_local_file`, `ask_audit_followup`). Currently runs in-process with `InMemory*` repositories on this branch.
+- **Pending unification branches (separate):** `feat/cli-session-restore` (`specforge session <id>`) and `feat/mcp-backend-mode` (optional `SPECFORGE_API_URL` HTTP proxy mode for MCP).
