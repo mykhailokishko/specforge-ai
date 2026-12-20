@@ -122,3 +122,48 @@ async def test_gemini_unavailable_exhausts_retries_and_falls_back_to_mock():
     assert res.telemetry.fallback_used is True
     assert res.telemetry.model_used == "deterministic-mock"
 
+
+async def test_mock_follow_up_chat_handles_vague_and_specific_questions():
+    from app.services.llm_client import MockDeterministicLLMClient
+
+    mock = MockDeterministicLLMClient()
+    spec = "# Payment API\n## Idempotency Keys\nRequire idempotency keys.\n## Decimal Money\nUse Decimal."
+
+    vague_reply, vague_model = await mock.follow_up_chat(spec, "def pay(): pass", "i want to do")
+    assert vague_model == "deterministic-mock"
+    assert "chars" not in vague_reply
+    assert "offline mock mode" in vague_reply
+    assert "How do I fix" in vague_reply
+
+    spec_reply, spec_model = await mock.follow_up_chat(
+        spec, "def pay(amount: float): pass", "How should I handle Decimal money?"
+    )
+    assert spec_model == "deterministic-mock"
+    assert "chars" not in spec_reply
+    assert "Idempotency Keys" in spec_reply
+    assert "offline mock mode" in spec_reply
+
+
+async def test_gemini_follow_up_chat_notes_fallback_on_error():
+    cache = AuditResponseCache()
+    limiter = SlidingWindowRateLimiter(max_requests=100, window_seconds=1.0, min_interval=0.0)
+    client = GeminiLLMClient(rate_limiter=limiter, cache=cache)
+
+    class BrokenModels:
+        def generate_content(self, **kwargs):
+            raise RuntimeError("503 Service Unavailable")
+
+    class BrokenClient:
+        models = BrokenModels()
+
+    with (
+        patch("app.services.llm_client.settings.llm_provider", "gemini"),
+        patch("app.services.llm_client.settings.gemini_api_key", "fake-key"),
+        patch("app.services.llm_client.settings.gemini_allow_mock_fallback", True),
+        patch.object(client, "_build_client", return_value=BrokenClient()),
+    ):
+        reply, model_used = await client.follow_up_chat("# Spec\nUse Decimal.", "def pay(): pass", "i want to do")
+
+    assert model_used == "deterministic-mock"
+    assert "Gemini call failed or timed out" in reply
+

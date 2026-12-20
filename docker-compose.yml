@@ -20,6 +20,8 @@ services:
       context: ./backend
     env_file:
       - .env.example
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-specforge}:${POSTGRES_PASSWORD:-specforge}@db:5432/${POSTGRES_DB:-specforge}
     ports:
