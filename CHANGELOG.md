@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Session History Graph (`ad80b2e`)**: Added auth-less navigable session graph and `GET /api/v1/audits/{session_id}` session restore endpoint.
+- **Separate unification branches (not yet merged here)**:
+  - `feat/cli-session-restore` (`61337cd`): Added `Client.GetSession` and `specforge session <session-id> [--json]` in Go CLI.
+  - `feat/mcp-backend-mode` (`f03fa83`): Added optional `SPECFORGE_API_URL` backend proxy mode for MCP (`list_spec_projects`, `register_spec`, `audit_code_snippet`, `audit_local_file`, `ask_audit_followup`).
+
+### Changed
+- **Gemini Interactions API & `gemini-4-hydrogen` (`backend/app/services/llm_client.py`, `core/config.py`, `.env.example`)**:
+  - Migrated `_call_gemini_structured` and `follow_up_chat` from `client.models.generate_content` to `client.interactions.create` (`google-genai >= 3.x`) using `response_format` JSON schema and `interaction.output_text` / `interaction.usage.total_tokens`.
+  - Updated default models from deprecated `gemini-2.5-flash` / `gemini-2.5-flash-lite` to `gemini-4-hydrogen` (primary) and `gemini-3.5-flash-lite` (fallback).
+
+### Fixed
+- **PR Bot Mock Fallback & Test Name Sanitization (`backend/app/pr_bot.py`, `llm_client.py`)**:
+  - Labeled degraded mock-fallback PR comments as `WARN (Mock Fallback)` and returned exit `0` in `should_fail_exit` when `fallback_used=True` with `deterministic-mock`, preventing false-positive CI blocks during Gemini outages.
+  - Sanitized generated mock `pytest` function names with `re.sub(r'[^a-z0-9]+', '_', ...)` so rules containing `&` (e.g. `Payment Idempotency & Locking`) emit valid Python identifiers.
+- **Resilience & Secret Scrubbing (`b79dbbb`)**: Added TTL expiration on fallback cache entries, provider cooldown short-circuiting, structured fallback logging, and `AQ.` API key redaction.
+- **Docker Env & Follow-Up Chat Fallback UX (`a951969`)**: Loaded `.env` in `docker-compose.yml` and improved mock follow-up chat guidance for vague and spec-specific questions.
+
 ## [1.0.0] - 2026-12-20
 
 ### Added
