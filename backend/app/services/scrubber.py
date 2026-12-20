@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 _RULES: list[tuple[str, re.Pattern[str], str]] = [
     ("aws_access_key", re.compile(r"AKIA[0-9A-Z]{16}"), "[REDACTED_AWS_KEY]"),
-    ("gemini_api_key", re.compile(r"AIza[0-9A-Za-z\-_]{30,}"), "[REDACTED_GEMINI_KEY]"),
+    ("gemini_api_key", re.compile(r"(?:AIza[0-9A-Za-z\-_]{30,}|AQ\.[0-9A-Za-z\-_]{25,})"), "[REDACTED_GEMINI_KEY]"),
     ("api_key", re.compile(r"sk-(?:ant-|proj-)?[A-Za-z0-9\-_]{20,}"), "[REDACTED_API_KEY]"),
     ("github_token", re.compile(r"(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})"), "[REDACTED_GITHUB_TOKEN]"),
     ("slack_token", re.compile(r"xox[baprs]-[A-Za-z0-9\-]{10,}"), "[REDACTED_SLACK_TOKEN]"),

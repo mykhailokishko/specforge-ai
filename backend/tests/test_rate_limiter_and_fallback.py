@@ -167,3 +167,46 @@ async def test_gemini_follow_up_chat_notes_fallback_on_error():
     assert model_used == "deterministic-mock"
     assert "Gemini call failed or timed out" in reply
 
+
+async def test_fallback_cache_ttl_expires_and_retries_live_gemini():
+    cache = AuditResponseCache()
+    key = cache.make_key("Spec X", "def foo(): pass")
+    await cache.set(key, AuditReport(status="WARN", compliance_score=50, summary="mocked"), ttl_sec=0.05)
+    assert await cache.get(key) is not None
+    await asyncio.sleep(0.08)
+    assert await cache.get(key) is None
+
+
+async def test_cooldown_short_circuits_spam_with_mock_explanation():
+    cache = AuditResponseCache()
+    limiter = SlidingWindowRateLimiter(max_requests=100, window_seconds=1.0, min_interval=0.0)
+    client = GeminiLLMClient(rate_limiter=limiter, cache=cache)
+
+    calls = 0
+
+    async def always_429(model_name: str, prompt: str):
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("429 RESOURCE_EXHAUSTED")
+
+    with (
+        patch("app.services.llm_client.settings.llm_provider", "gemini"),
+        patch("app.services.llm_client.settings.gemini_api_key", "fake-key"),
+        patch("app.services.llm_client.settings.gemini_max_retries", 1),
+        patch("app.services.llm_client.settings.gemini_cooldown_threshold", 1),
+        patch("app.services.llm_client.settings.gemini_cooldown_sec", 30.0),
+        patch("app.services.llm_client.settings.gemini_allow_mock_fallback", True),
+        patch.object(client, "_call_gemini_structured", side_effect=always_429),
+    ):
+        first = await client.audit_code("Payment spec idempotency", "def pay_a(): pass")
+        calls_after_first = calls
+        second = await client.audit_code("Payment spec idempotency", "def pay_b(): pass")
+
+    assert first.telemetry.fallback_used is True
+    assert first.telemetry.model_used == "deterministic-mock"
+    assert "[Mock fallback:" in first.report.summary
+    assert second.telemetry.fallback_used is True
+    assert second.telemetry.model_used == "deterministic-mock"
+    assert "cooldown active" in second.report.summary
+    assert calls == calls_after_first  # second request did not hammer Gemini
+

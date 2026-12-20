@@ -8,21 +8,28 @@ import (
 
 func TestScrubText_RedactsAllSensitivePatterns(t *testing.T) {
 	geminiDummy := "AIza" + "SyDummyKeyValue1234567890abcdefghij"
+	geminiAQDummy := "AQ." + "AbDummyAuthKeyValue1234567890abcdefghij"
+	githubDummy := "ghp_" + "1234567890abcdefghijklmnopqrstuv"
+	slackDummy := "xoxb-" + "1234567890-abcdefghij"
 	anthropicDummy := "sk-ant-" + "api03-1234567890abcdefghijklmnop"
 	awsDummy := "AKIA" + "IOSFODNN7EXAMPLE"
 	jwtDummy := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9." + "eyJzdWIiOiIxMjMifQ." + "signaturepart123"
 	input := "\nGEMINI_API_KEY=" + geminiDummy +
+		"\nGEMINI_AUTH_KEY=" + geminiAQDummy +
+		"\nGH=" + githubDummy +
+		"\nSLACK=" + slackDummy +
 		"\nANTHROPIC=" + anthropicDummy +
 		"\nAWS=" + awsDummy +
 		"\nAUTH=\"Bearer " + jwtDummy + "\"" +
 		"\nDB_URL=\"postgresql://admin:supersecret99@db:5432/specforge\"\n" +
-		"PASSWORD=\"my_prod_password_123\"\n"
+		"PASSWORD: \"my_prod_password_123\"\n" +
+		"-----BEGIN RSA PRIVATE KEY-----\nabc123secretkey\n-----END RSA PRIVATE KEY-----\n"
 
 	res := ScrubText(input)
-	if res.RedactionCount < 5 {
-		t.Fatalf("expected at least 5 redactions, got %d", res.RedactionCount)
+	if res.RedactionCount < 9 {
+		t.Fatalf("expected at least 9 redactions, got %d (%v)", res.RedactionCount, res.MatchedRules)
 	}
-	for _, leaked := range []string{"SyDummy", "api03-1234", "IOSFODNN7EXAMPLE", "supersecret99", "my_prod_password_123"} {
+	for _, leaked := range []string{"SyDummy", "AbDummyAuthKey", "ghp_123456", "xoxb-123456", "api03-1234", "IOSFODNN7EXAMPLE", "supersecret99", "my_prod_password_123", "abc123secretkey"} {
 		if strings.Contains(res.Text, leaked) {
 			t.Errorf("secret %q was not redacted: %s", leaked, res.Text)
 		}

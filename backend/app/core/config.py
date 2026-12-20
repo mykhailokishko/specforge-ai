@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     gemini_min_interval_sec: float = 0.5
     gemini_timeout_sec: float = 25.0
     gemini_max_retries: int = 2
+    gemini_retry_budget_sec: float = 25.0
+    gemini_fallback_cache_ttl_sec: float = 60.0
+    gemini_cooldown_sec: float = 20.0
+    gemini_cooldown_threshold: int = 2
     gemini_conserve_quota: bool = True
     gemini_allow_mock_fallback: bool = True
 

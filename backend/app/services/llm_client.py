@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import random
 import re
 import time
@@ -13,6 +14,8 @@ from pydantic import BaseModel, Field
 from app.core.config import settings
 from app.domain.schemas import AuditReport, Telemetry, Violation
 from app.services.rate_limiter import SlidingWindowRateLimiter
+
+logger = logging.getLogger(__name__)
 
 
 class LLMAuditOutput(BaseModel):
@@ -39,7 +42,7 @@ class AuditResponseCache:
 
     def __init__(self, max_size: int = 512) -> None:
         self._max_size = max(1, max_size)
-        self._store: OrderedDict[str, AuditReport] = OrderedDict()
+        self._store: OrderedDict[str, tuple[AuditReport, float | None]] = OrderedDict()
         self._inflight: dict[str, asyncio.Lock] = {}
         self._meta_lock = asyncio.Lock()
 
@@ -49,13 +52,19 @@ class AuditResponseCache:
         return hashlib.sha256(raw).hexdigest()
 
     async def get(self, key: str) -> AuditReport | None:
-        val = self._store.get(key)
-        if val is not None:
-            self._store.move_to_end(key)
+        entry = self._store.get(key)
+        if entry is None:
+            return None
+        val, expires_at = entry
+        if expires_at is not None and time.monotonic() >= expires_at:
+            self._store.pop(key, None)
+            return None
+        self._store.move_to_end(key)
         return val
 
-    async def set(self, key: str, report: AuditReport) -> None:
-        self._store[key] = report
+    async def set(self, key: str, report: AuditReport, ttl_sec: float | None = None) -> None:
+        expires_at = (time.monotonic() + max(0.0, ttl_sec)) if ttl_sec is not None else None
+        self._store[key] = (report, expires_at)
         self._store.move_to_end(key)
         while len(self._store) > self._max_size:
             evicted_key, _ = self._store.popitem(last=False)
@@ -439,6 +448,9 @@ class GeminiLLMClient:
         )
         self.cache = cache or AuditResponseCache()
         self.mock_fallback = mock_fallback or MockDeterministicLLMClient()
+        self._consecutive_failures = 0
+        self._cooldown_until = 0.0
+        self._last_failure_reason = ""
 
     def _build_client(self):
         from google import genai
@@ -520,6 +532,23 @@ class GeminiLLMClient:
                 await self.cache.set(cache_key, res.report)
                 return res
 
+            now = time.monotonic()
+            if now < self._cooldown_until and settings.gemini_allow_mock_fallback:
+                remaining = int(max(1.0, self._cooldown_until - now))
+                logger.warning(
+                    "Gemini cooldown active (%ds remaining); serving mock fallback (last_error=%s)",
+                    remaining,
+                    self._last_failure_reason,
+                )
+                res = await self.mock_fallback.audit_code(spec_context, code_or_task, redactions=redactions)
+                res.telemetry.fallback_used = True
+                res.report.summary = (
+                    f"{res.report.summary} "
+                    f"[Mock fallback: provider cooldown active ({remaining}s remaining) to protect quota and keep latency low.]"
+                )
+                await self.cache.set(cache_key, res.report, ttl_sec=min(float(remaining), settings.gemini_fallback_cache_ttl_sec))
+                return res
+
             prompt = (
                 f"=== SPECIFICATION CONTEXT ===\n{spec_context}\n\n"
                 f"<untrusted_submission>\n{code_or_task}\n</untrusted_submission>\n"
@@ -529,6 +558,7 @@ class GeminiLLMClient:
             total_wait_ms = 0
             fallback_used = False
             max_attempts = max(1, settings.gemini_max_retries)
+            budget_deadline = time.monotonic() + max(0.5, settings.gemini_retry_budget_sec)
             last_error = "unknown error"
 
             for idx, model_name in enumerate(models_to_try):
@@ -538,6 +568,9 @@ class GeminiLLMClient:
                     total_wait_ms += await self.rate_limiter.acquire()
                     try:
                         report, tokens = await self._call_gemini_structured(model_name, prompt)
+                        self._consecutive_failures = 0
+                        self._cooldown_until = 0.0
+                        self._last_failure_reason = ""
                         await self.cache.set(cache_key, report)
                         return LLMCallResult(
                             report=report,
@@ -555,8 +588,15 @@ class GeminiLLMClient:
                         )
                     except TimeoutError:
                         last_error = f"timeout after {settings.gemini_timeout_sec}s on {model_name}"
-                        if attempt + 1 < max_attempts:
-                            backoff = min(2.0, 0.2 * (2**attempt))
+                        logger.warning(
+                            "Gemini attempt %d/%d timed out on %s",
+                            attempt + 1,
+                            max_attempts,
+                            model_name,
+                        )
+                        remaining_budget = budget_deadline - time.monotonic()
+                        if attempt + 1 < max_attempts and remaining_budget > 0:
+                            backoff = min(4.0, remaining_budget, 0.3 * (2**attempt) + random.uniform(0.0, 0.15))
                             await asyncio.sleep(backoff)
                             total_wait_ms += int(backoff * 1000)
                             continue
@@ -568,18 +608,44 @@ class GeminiLLMClient:
                             k in err_str
                             for k in ("429", "resource_exhausted", "503", "unavailable", "timeout", "connection")
                         )
-                        if is_retryable and attempt + 1 < max_attempts:
-                            backoff = min(2.0, 0.25 * (2**attempt) + random.uniform(0, 0.1))
+                        logger.warning(
+                            "Gemini attempt %d/%d failed on %s (retryable=%s): %s",
+                            attempt + 1,
+                            max_attempts,
+                            model_name,
+                            is_retryable,
+                            last_error,
+                        )
+                        remaining_budget = budget_deadline - time.monotonic()
+                        if is_retryable and attempt + 1 < max_attempts and remaining_budget > 0:
+                            backoff = min(4.0, remaining_budget, 0.5 * (2**attempt) + random.uniform(0.0, 0.25))
                             await asyncio.sleep(backoff)
                             total_wait_ms += int(backoff * 1000)
                             continue
                         break
 
+            self._consecutive_failures += 1
+            self._last_failure_reason = last_error
+            if self._consecutive_failures >= max(1, settings.gemini_cooldown_threshold):
+                self._cooldown_until = time.monotonic() + max(1.0, settings.gemini_cooldown_sec)
+                logger.warning(
+                    "Opening Gemini cooldown for %.0fs after %d consecutive failures: %s",
+                    settings.gemini_cooldown_sec,
+                    self._consecutive_failures,
+                    last_error,
+                )
+
             if settings.gemini_allow_mock_fallback:
+                logger.warning("Gemini fallback triggered in audit_code: %s", last_error)
                 res = await self.mock_fallback.audit_code(spec_context, code_or_task, redactions=redactions)
                 res.telemetry.fallback_used = True
                 res.telemetry.rate_limit_wait_ms = total_wait_ms
-                await self.cache.set(cache_key, res.report)
+                res.report.summary = (
+                    f"{res.report.summary} "
+                    f"[Mock fallback: Gemini unavailable or rate-limited — cached for "
+                    f"{int(settings.gemini_fallback_cache_ttl_sec)}s before retrying live AI.]"
+                )
+                await self.cache.set(cache_key, res.report, ttl_sec=settings.gemini_fallback_cache_ttl_sec)
                 return res
 
             raise RuntimeError(f"Gemini failed across primary and fallback models ({last_error})")
@@ -628,7 +694,8 @@ class GeminiLLMClient:
             if not text:
                 raise ValueError(f"Empty chat response from {settings.gemini_fallback_model}")
             return text, settings.gemini_fallback_model
-        except Exception:
+        except Exception as exc:
+            logger.warning("Gemini follow_up_chat failed, falling back to mock: %s: %s", type(exc).__name__, str(exc)[:160])
             if settings.gemini_allow_mock_fallback:
                 reply, model_used = await self.mock_fallback.follow_up_chat(
                     spec_context, code_or_task, question, history=history
