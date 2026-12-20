@@ -56,3 +56,29 @@ func TestStreamAudit_SurfacesServerErrorEvent(t *testing.T) {
 		t.Fatalf("expected server error detail, got: %v", err)
 	}
 }
+
+func TestGetSession_RestoresSessionDetail(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/audits/sess-42" {
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"session_id":"sess-42","project_slug":"payment-idempotency-api","code_or_task":"def pay(): pass","final_report":{"session_id":"sess-42","status":"PASS","compliance_score":100,"summary":"ok"},"visited_nodes":["RetrieveSpec","AuditCodeDiff","FinalizePassReport"],"trace_spans":[{"trace_id":"t1","node":"RetrieveSpec","latency_ms":12,"detail":"matched 2"}],"chat_history":[{"role":"user","content":"why?"},{"role":"assistant","content":"looks good"}]}`)
+	}))
+	defer srv.Close()
+
+	c := New(srv.URL)
+	detail, err := c.GetSession(context.Background(), "sess-42")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if detail.SessionID != "sess-42" || detail.ProjectSlug != "payment-idempotency-api" {
+		t.Fatalf("unexpected session metadata: %+v", detail)
+	}
+	if detail.FinalReport == nil || detail.FinalReport.Status != "PASS" {
+		t.Fatalf("expected restored PASS report, got: %+v", detail.FinalReport)
+	}
+	if len(detail.VisitedNodes) != 3 || len(detail.TraceSpans) != 1 || len(detail.ChatHistory) != 2 {
+		t.Fatalf("unexpected graph/chat lengths: %+v", detail)
+	}
+}

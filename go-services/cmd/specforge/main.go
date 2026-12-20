@@ -95,6 +95,7 @@ func main() {
 			"  cat app.py | specforge audit -p jwt-auth-middleware --stdin --json --min-score 80",
 			"  specforge audit -p payment-idempotency-api --diff-base main --ask \"How to fix BLOCKER?\"",
 			"  specforge projects --json",
+			"  specforge session <session-id> --json",
 			"  specforge chat <session-id> -m \"Show me a Decimal example\"",
 			"  specforge tui",
 		}, "\n"),
@@ -336,6 +337,46 @@ func main() {
 	}
 	projectsCmd.Flags().BoolVar(&projectsJSON, "json", false, "Emit projects as JSON")
 
+	var sessionJSON bool
+	sessionCmd := &cobra.Command{
+		Use:   "session <session-id>",
+		Short: "Restore and display an audit session with trace and chat history",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			detail, err := newClient().GetSession(context.Background(), args[0])
+			if err != nil {
+				return err
+			}
+			if sessionJSON {
+				enc := json.NewEncoder(os.Stdout)
+				enc.SetIndent("", "  ")
+				return enc.Encode(detail)
+			}
+			fmt.Printf("Session: %s | Project: %s\n", detail.SessionID, detail.ProjectSlug)
+			if len(detail.VisitedNodes) > 0 {
+				fmt.Printf("Graph:   %s\n", strings.Join(detail.VisitedNodes, " -> "))
+			}
+			if detail.FinalReport != nil {
+				fmt.Printf("Report:  %s (%d/100) — %s\n",
+					detail.FinalReport.Status, detail.FinalReport.ComplianceScore, detail.FinalReport.Summary)
+			}
+			if len(detail.TraceSpans) > 0 {
+				fmt.Println("\nTrace Spans:")
+				for _, sp := range detail.TraceSpans {
+					fmt.Printf("  - %s (%dms): %s\n", sp.Node, sp.LatencyMs, sp.Detail)
+				}
+			}
+			if len(detail.ChatHistory) > 0 {
+				fmt.Println("\nChat History:")
+				for _, turn := range detail.ChatHistory {
+					fmt.Printf("  [%s] %s\n", turn.Role, turn.Content)
+				}
+			}
+			return nil
+		},
+	}
+	sessionCmd.Flags().BoolVar(&sessionJSON, "json", false, "Emit session detail as JSON")
+
 	var chatMessage string
 	var chatNoScrub bool
 	chatCmd := &cobra.Command{
@@ -381,7 +422,7 @@ func main() {
 	}
 	doctorCmd.Flags().BoolVar(&doctorJSON, "json", false, "Emit health status as JSON")
 
-	rootCmd.AddCommand(tuiCmd, auditCmd, indexCmd, projectsCmd, chatCmd, doctorCmd)
+	rootCmd.AddCommand(tuiCmd, auditCmd, indexCmd, projectsCmd, sessionCmd, chatCmd, doctorCmd)
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)
 	}

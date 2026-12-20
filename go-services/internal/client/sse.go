@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -51,6 +52,30 @@ type AuditReport struct {
 	GeneratedTests      []string    `json:"generated_tests"`
 	PatchDiff       string      `json:"patch_diff"`
 	Telemetry       Telemetry   `json:"telemetry"`
+}
+
+type TraceSpan struct {
+	TraceID         string   `json:"trace_id"`
+	Node            string   `json:"node"`
+	Tool            *string  `json:"tool,omitempty"`
+	SimilarityScore *float64 `json:"similarity_score,omitempty"`
+	LatencyMs       int      `json:"latency_ms"`
+	Detail          string   `json:"detail"`
+}
+
+type SessionChatTurn struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type SessionDetail struct {
+	SessionID    string            `json:"session_id"`
+	ProjectSlug  string            `json:"project_slug"`
+	CodeOrTask   string            `json:"code_or_task"`
+	FinalReport  *AuditReport      `json:"final_report"`
+	VisitedNodes []string          `json:"visited_nodes"`
+	TraceSpans   []TraceSpan       `json:"trace_spans"`
+	ChatHistory  []SessionChatTurn `json:"chat_history"`
 }
 
 type SSEEvent struct {
@@ -223,6 +248,27 @@ func (c *Client) StreamAudit(ctx context.Context, projectSlug, codeOrTask string
 		return nil, fmt.Errorf("stream ended without final_report event")
 	}
 	return finalReport, nil
+}
+
+func (c *Client) GetSession(ctx context.Context, sessionID string) (*SessionDetail, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/v1/audits/%s", c.BaseURL, url.PathEscape(sessionID)), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("get session failed (%d): %s", resp.StatusCode, string(raw))
+	}
+	var detail SessionDetail
+	if err := json.NewDecoder(resp.Body).Decode(&detail); err != nil {
+		return nil, err
+	}
+	return &detail, nil
 }
 
 func (c *Client) FollowUpChat(ctx context.Context, sessionID, message string) (string, error) {
