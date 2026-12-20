@@ -1,4 +1,10 @@
-import type { AuditReport, ParsedSSEFrame, ProjectOut } from "../types/audit";
+import type {
+  AuditReport,
+  ChatTurn,
+  ParsedSSEFrame,
+  ProjectOut,
+  TraceSpan,
+} from "../types/audit";
 import { parseSSEBuffer } from "../utils/sseParser";
 
 const API_BASE =
@@ -103,4 +109,22 @@ export async function sendFollowUpChat(
     throw new Error(`Chat failed: HTTP ${res.status}`);
   }
   return (await res.json()) as { reply: string; model_used: string };
+}
+
+export interface SessionDetailPayload {
+  session_id: string;
+  project_slug: string;
+  code_or_task: string;
+  final_report: AuditReport | null;
+  visited_nodes: string[];
+  trace_spans: TraceSpan[];
+  chat_history: ChatTurn[];
+}
+
+export async function getSessionDetail(sessionId: string): Promise<SessionDetailPayload> {
+  const res = await fetch(`${API_BASE}/api/v1/audits/${encodeURIComponent(sessionId)}`);
+  if (!res.ok) {
+    throw new Error(await readErrorDetail(res, "Failed to restore session"));
+  }
+  return (await res.json()) as SessionDetailPayload;
 }
