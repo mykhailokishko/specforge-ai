@@ -1,4 +1,4 @@
-module github.com/Inqvizi/specforge-ai/go-services
+module github.com/mykhailokishko/specforge-ai/go-services
 
 go 1.24
 
