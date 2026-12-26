@@ -13,9 +13,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
 
-	"github.com/Inqvizi/specforge-ai/go-services/internal/client"
-	"github.com/Inqvizi/specforge-ai/go-services/internal/scrubber"
-	"github.com/Inqvizi/specforge-ai/go-services/internal/tui"
+	"github.com/mykhailokishko/specforge-ai/go-services/internal/client"
+	"github.com/mykhailokishko/specforge-ai/go-services/internal/scrubber"
+	"github.com/mykhailokishko/specforge-ai/go-services/internal/tui"
 )
 
 func getGatewayURL(flagVal string) string {
