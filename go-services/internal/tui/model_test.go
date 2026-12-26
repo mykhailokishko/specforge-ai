@@ -6,7 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/Inqvizi/specforge-ai/go-services/internal/client"
+	"github.com/mykhailokishko/specforge-ai/go-services/internal/client"
 )
 
 func TestChatModeAllowsSpacesAndUTF8Backspace(t *testing.T) {

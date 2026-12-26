@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Inqvizi/specforge-ai/go-services/internal/client"
+	"github.com/mykhailokishko/specforge-ai/go-services/internal/client"
 )
 
 func TestShouldFailExit(t *testing.T) {
