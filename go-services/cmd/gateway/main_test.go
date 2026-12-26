@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Inqvizi/specforge-ai/go-services/internal/ratelimit"
+	"github.com/mykhailokishko/specforge-ai/go-services/internal/ratelimit"
 )
 
 func TestGateway_ScrubsSecretsAndStreamsSSE(t *testing.T) {

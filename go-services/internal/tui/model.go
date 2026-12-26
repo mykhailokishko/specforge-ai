@@ -9,8 +9,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/Inqvizi/specforge-ai/go-services/internal/client"
-	"github.com/Inqvizi/specforge-ai/go-services/internal/scrubber"
+	"github.com/mykhailokishko/specforge-ai/go-services/internal/client"
+	"github.com/mykhailokishko/specforge-ai/go-services/internal/scrubber"
 )
 
 var (
