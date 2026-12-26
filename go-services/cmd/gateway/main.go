@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Inqvizi/specforge-ai/go-services/internal/ratelimit"
-	"github.com/Inqvizi/specforge-ai/go-services/internal/scrubber"
+	"github.com/mykhailokishko/specforge-ai/go-services/internal/ratelimit"
+	"github.com/mykhailokishko/specforge-ai/go-services/internal/scrubber"
 )
 
 func newGatewayHandler(target *url.URL, limiter *ratelimit.IPLimiter) http.Handler {
